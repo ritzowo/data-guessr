@@ -1,0 +1,10 @@
+packages:
+  - api
+  - web
+
+onlyBuiltDependencies:
+  - esbuild
+  - workerd
+allowBuilds:
+  esbuild: true
+  workerd: true
