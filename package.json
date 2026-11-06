@@ -1,0 +1,9 @@
+{
+  "name": "data-guessr",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm -r --parallel dev"
+  },
+  "packageManager": "pnpm@10.28.2"
+}
