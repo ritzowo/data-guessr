@@ -28,6 +28,10 @@
     paper: Paper;
     onhover?: (id: number | null, name: string | null) => void;
     onselect?: (id: number, name: string) => void;
+    /** 書類の ▶ ボタンが押されたとき */
+    onnext?: () => void;
+    /** ▶ ボタンを出すか */
+    nextEnabled?: boolean;
   };
 
   let {
@@ -35,6 +39,8 @@
     paper,
     onhover,
     onselect,
+    onnext,
+    nextEnabled = false,
   }: Props = $props();
 
   // 画像の大きさと、画像の中の位置（ドット単位）。絵を描き直したらここを直す。
@@ -42,7 +48,8 @@
   const PC_SCREEN = { x: 22, y: 19, width: 98, height: 75 };
   const PAPER = { width: 99, height: 135 };
   const PAPER_TITLE = { x: 6, y: 6, width: 87, height: 12 };
-  const PAPER_BODY = { x: 6, y: 24, width: 87, height: 105 };
+  const PAPER_BODY = { x: 6, y: 24, width: 87, height: 94 };
+  const NEXT_BUTTON = { x: 87, y: 120, width: 5, height: 9 };
   const INK = [0, 0, 0] as const;
 
   // 画面の 1 画素は Mac の 1 ドットのこの分の 1 の大きさ
@@ -65,6 +72,30 @@
   };
   let titleLayer: TextLayer | null = null;
   let bodyLayer: TextLayer | null = null;
+  let nextSprite: Sprite | null = null;
+
+  /** ▶ の形を 1 ドット = 1 ピクセルで描く（中央の行が一番長い三角形） */
+  function triangleTexture(): Texture {
+    const { width: w, height: h } = NEXT_BUTTON;
+    const pixels = new Uint8Array(w * h * 4);
+    const mid = (h - 1) / 2;
+    for (let y = 0; y < h; y++) {
+      const len = Math.min(w, Math.floor(mid - Math.abs(y - mid)) + 1);
+      for (let x = 0; x < len; x++) {
+        const o = (y * w + x) * 4;
+        pixels.set([...INK, 255], o);
+      }
+    }
+    return new Texture({
+      source: new BufferImageSource({
+        resource: pixels,
+        width: w,
+        height: h,
+        format: "rgba8unorm",
+        scaleMode: "nearest",
+      }),
+    });
+  }
 
   function draw() {
     if (!screenSource) return;
@@ -88,6 +119,12 @@
   $effect(() => {
     writeText(titleLayer, paper.title);
     writeText(bodyLayer, paper.body);
+  });
+
+  $effect(() => {
+    // 先に読んでおかないと、nextSprite ができる前に依存として登録されない
+    const enabled = nextEnabled;
+    if (nextSprite) nextSprite.visible = enabled;
   });
 
   function setHover(id: number | null) {
@@ -123,6 +160,8 @@
     let screenX = 0;
     let screenY = 0;
     let pixelSize = 1;
+    // ▶ ボタンの範囲（CSS ピクセル）
+    let next = { x: 0, y: 0, width: 0, height: 0 };
 
     // 左半分に書類、右半分の右下に Mac を置く。どちらも同じ倍率にしてドットを揃える。
     // Mac のドットも画面の画素もデバイスピクセルの整数倍になるよう、
@@ -156,6 +195,14 @@
         paperX + PAPER_BODY.x * s,
         paperY + PAPER_BODY.y * s,
       );
+      next = {
+        x: paperX + NEXT_BUTTON.x * s,
+        y: paperY + NEXT_BUTTON.y * s,
+        width: NEXT_BUTTON.width * s,
+        height: NEXT_BUTTON.height * s,
+      };
+      nextSprite?.scale.set(s);
+      nextSprite?.position.set(next.x, next.y);
 
       screenX = pcX + PC_SCREEN.x * s;
       screenY = pcY + PC_SCREEN.y * s;
@@ -175,6 +222,21 @@
       return { sx, sy };
     }
 
+    /** ▶ ボタンの上か。押しやすいよう、絵の周り 2 ドット分も含める */
+    function overNext(e: MouseEvent): boolean {
+      if (!nextEnabled) return false;
+      const rect = container.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const margin = (next.width / NEXT_BUTTON.width) * 2;
+      return (
+        x >= next.x - margin &&
+        x < next.x + next.width + margin &&
+        y >= next.y - margin &&
+        y < next.y + next.height + margin
+      );
+    }
+
     function hitAt(p: { sx: number; sy: number } | null): number | null {
       if (!p) return null;
       const id = buf.hitIds[Math.floor(p.sy) * SCREEN_WIDTH + Math.floor(p.sx)];
@@ -188,14 +250,18 @@
       moved: boolean;
     } | null = null;
 
-    function updateCursor(p: { sx: number; sy: number } | null) {
+    let nextPressed = false;
+
+    function updateCursor(p: { sx: number; sy: number } | null, e: MouseEvent) {
       if (drag?.moved) container.style.cursor = "grabbing";
+      else if (overNext(e)) container.style.cursor = "pointer";
       else if (hitAt(p) !== null) container.style.cursor = "pointer";
       else if (p) container.style.cursor = "grab";
       else container.style.cursor = "default";
     }
 
     const onDown = (e: PointerEvent) => {
+      nextPressed = overNext(e);
       if (!toScreen(e)) return;
       container.setPointerCapture(e.pointerId);
       drag = { clientX: e.clientX, clientY: e.clientY, view, moved: false };
@@ -217,7 +283,7 @@
       } else {
         setHover(hitAt(p));
       }
-      updateCursor(p);
+      updateCursor(p, e);
     };
 
     const onUp = (e: PointerEvent) => {
@@ -232,8 +298,10 @@
         selectedId = id;
         onselect?.(id, map.names.get(id) ?? "");
       }
+      if (nextPressed && overNext(e)) onnext?.();
+      nextPressed = false;
       setHover(id);
-      updateCursor(p);
+      updateCursor(p, e);
     };
 
     const onLeave = () => {
@@ -248,7 +316,7 @@
       view = zoomAt(view, factor, p.sx, p.sy, map);
       draw();
       setHover(hitAt(p));
-      updateCursor(p);
+      updateCursor(p, e);
     };
 
     Promise.all([
@@ -290,12 +358,15 @@
         bodyLayer = createTextLayer(PAPER_BODY);
         titleSprite = new Sprite(new Texture({ source: titleLayer.source }));
         bodySprite = new Sprite(new Texture({ source: bodyLayer.source }));
+        nextSprite = new Sprite(triangleTexture());
+        nextSprite.visible = nextEnabled;
 
         // 画面の四隅の丸みは、上に重ねる Mac の黒いベゼルが隠す
         app.stage.addChild(
           paperSprite,
           titleSprite,
           bodySprite,
+          nextSprite,
           screenSprite,
           pcSprite,
         );
@@ -325,7 +396,12 @@
       container.removeEventListener("wheel", onWheel);
       if (ready) {
         // pc.png と papers.png のテクスチャは Assets のキャッシュに残すので破棄しない
-        for (const sprite of [screenSprite, titleSprite, bodySprite]) {
+        for (const sprite of [
+          screenSprite,
+          titleSprite,
+          bodySprite,
+          nextSprite,
+        ]) {
           sprite?.texture.destroy(true);
         }
         app.destroy({ removeView: true }, { children: true });
@@ -333,6 +409,7 @@
       screenSource = null;
       titleLayer = null;
       bodyLayer = null;
+      nextSprite = null;
     };
   });
 </script>
