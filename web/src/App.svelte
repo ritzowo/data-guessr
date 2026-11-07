@@ -1,41 +1,70 @@
 <script lang="ts">
-  import JapanMap from "./lib/JapanMap.svelte";
+  import { onMount } from "svelte";
+  import DeskScene, { type Paper } from "./lib/DeskScene.svelte";
+  import { formatYen, ItemCycle, loadHouseholdData, type HouseholdData } from "./lib/householdData";
+
+  // 表示だけの試作。ゲームのシステムができたら、書類の内容はサーバーから受け取る。
 
   let selectedId = $state<number | null>(null);
   let selectedName = $state<string | null>(null);
-  let hoverName = $state<string | null>(null);
+  let data = $state<HouseholdData | null>(null);
+  let cycle = $state<ItemCycle | null>(null);
+  let itemIndex = $state<number | null>(null);
+
+  onMount(() => {
+    loadHouseholdData()
+      .then((d) => (data = d))
+      .catch((err) => console.error("家計データの読み込みに失敗しました", err));
+  });
+
+  function select(name: string) {
+    selectedName = name;
+    if (!data) return;
+    cycle = new ItemCycle(data.items.length);
+    itemIndex = cycle.current;
+  }
+
+  function next() {
+    if (cycle) itemIndex = cycle.next();
+  }
+
+  const paper: Paper = $derived.by(() => {
+    const pref = data && selectedId !== null ? data.byPref.get(selectedId) : undefined;
+    if (!data || !pref || itemIndex === null) {
+      return { title: selectedName ?? "―", body: "" };
+    }
+    const item = data.items[itemIndex];
+    return {
+      title: selectedName ?? "",
+      body: [
+        pref.city,
+        item.name,
+        "1世帯あたり年間",
+        formatYen(pref.values[itemIndex]),
+        `全国 ${formatYen(data.national[itemIndex])}`,
+      ].join("\n"),
+    };
+  });
 </script>
 
-<main class="flex min-h-screen w-full flex-col gap-6 text-slate-800 md:flex-row md:gap-16">
-  <section class="flex flex-col gap-3 px-6 pt-8 md:w-1/2 md:self-center md:py-8">
-    <h1 class="text-3xl font-bold tracking-tight">DataGuessr</h1>
+<main class="h-screen w-screen overflow-hidden bg-neutral-800">
+  <DeskScene
+    bind:selectedId
+    {paper}
+    nextEnabled={itemIndex !== null}
+    onselect={(_, name) => select(name)}
+    onnext={next}
+  />
 
-    <p class="min-h-7 text-xl">
-      {#if selectedName}
-        選択中: <strong class="font-semibold text-blue-600">{selectedName}</strong>
-      {:else}
-        <span class="text-slate-400">都道府県をクリックしてください</span>
-      {/if}
-    </p>
-
-    <p class="min-h-6 font-semibold text-blue-500">
-      {hoverName ? `▶ ${hoverName}` : "\u00a0"}
-    </p>
-
-    <footer class="mt-4 text-xs text-slate-400">
-      地図データ:
-      <a class="underline" href="https://github.com/dataofjapan/land" target="_blank" rel="noreferrer">
-        dataofjapan/land
-      </a>
-    </footer>
-  </section>
-
-  <section class="flex items-end justify-end px-6 pb-8 md:h-screen md:w-1/2 md:p-0">
-    <JapanMap
-      anchor="bottom-right"
-      bind:selectedId
-      onhover={(_, name) => (hoverName = name)}
-      onselect={(_, name) => (selectedName = name)}
-    />
-  </section>
+  <footer class="fixed bottom-2 left-3 text-xs text-slate-400">
+    地図データ:
+    <a class="underline" href="https://github.com/dataofjapan/land" target="_blank" rel="noreferrer">
+      dataofjapan/land
+    </a>
+    ／ 家計データ: 独立行政法人 統計センター
+    <a class="underline" href="https://www.nstac.go.jp/use/literacy/ssdse/" target="_blank" rel="noreferrer">
+      SSDSE-C-2026
+    </a>
+    を加工して作成 ／ フォント: k8x12
+  </footer>
 </main>
