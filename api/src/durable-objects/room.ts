@@ -1,8 +1,24 @@
 import { DurableObject } from "cloudflare:workers";
-import { type GameState } from "../domain/room";
+import { clientMessageCodec, serverMessageCodec, type ServerMessage } from "shared";
+import { createDB } from "../db";
+import { RoomsRepository } from "../db/repositories/rooms-repository";
+import {
+  selectPrefectureAndMaterials,
+  startRound,
+  openNextMaterial,
+  judgeAnswer,
+  isAllAnswered,
+  finishRound,
+  isFinalRound,
+  finishGame,
+  TOTAL_ROUNDS,
+  AUTO_ADVANCE_MS,
+  type GameState,
+} from "../domain/room";
 import { USER_ID_HEADER } from "../libs/forward";
 
 const STATE_KEY = "state";
+const sendMessage = (ws: WebSocket, message: ServerMessage) => ws.send(serverMessageCodec.encode(message));
 
 export class Room extends DurableObject<Env> {
   sessions: Map<WebSocket, { userId: string }>;
@@ -43,6 +59,8 @@ export class Room extends DurableObject<Env> {
     server.serializeAttachment({ userId });
     this.sessions.set(server, { userId });
 
+    // 接続が完了してかつ、ラウンドが始められる状況なら、次のラウンドを始める
+    if (state.phase === "waiting") this.#startNextRound();
     return new Response(null, {
       status: 101,
       webSocket: client,
@@ -50,11 +68,141 @@ export class Room extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, message: ArrayBuffer | string) {
-    ws.send(`[Durable Object] message: ${message}, connections: ${this.ctx.getWebSockets().length}`);
+    // WebSocketのメッセージにはヘッダーがないので、接続時に保存したuserIdで判定する
+    const session = this.sessions.get(ws);
+    if (!session) return ws.close(1008, "Unknown connection");
+
+    // JSONの読み取りと形の検証を一度に行う
+    const parsed = typeof message === "string" ? clientMessageCodec.safeDecode(message) : undefined;
+    if (!parsed?.success) return sendMessage(ws, { type: "error", code: "invalid_message" });
+
+    const state = this.ctx.storage.kv.get<GameState>(STATE_KEY);
+    if (!state) return ws.close(1011, "Room not found");
+
+    switch (parsed.data.type) {
+      case "openMaterial": {
+        const result = openNextMaterial(state, session.userId);
+        if (!result.ok) return sendMessage(ws, { type: "error", code: result.reason });
+
+        const nextState = result.value.state;
+        this.ctx.storage.kv.put(STATE_KEY, nextState);
+
+        const index = nextState.currentRound!.players[session.userId].openedCount - 1;
+        return sendMessage(ws, { type: "material", index, material: result.value.material });
+      }
+      case "answer": {
+        const result = judgeAnswer(state, session.userId, parsed.data.prefectureId);
+        if (!result.ok) return sendMessage(ws, { type: "error", code: result.reason });
+
+        // 全員が回答するまでは記録するだけ。正誤は全員がそろってから公開で一斉に伝える
+        const nextState = result.value.state;
+        if (!isAllAnswered(nextState)) {
+          this.ctx.storage.kv.put(STATE_KEY, nextState);
+          return;
+        }
+        return this.#revealRound(nextState);
+      }
+      case "nextRound": {
+        if (state.phase !== "revealed") return sendMessage(ws, { type: "error", code: "invalid_action" });
+        return this.#advance(state);
+      }
+    }
+  }
+
+  // 回答の公開から一定時間後に次へ進むためのアラーム
+  async alarm() {
+    // すでにゲームの状態が進んでいれば、公開中ではないので何もしない
+    const state = this.ctx.storage.kv.get<GameState>(STATE_KEY);
+    if (!state || state.phase !== "revealed") return;
+    return this.#advance(state);
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string, wasClean: boolean) {
     ws.close(code, reason);
     this.sessions.delete(ws);
+  }
+
+  // 最終ラウンドの後なら終了し、それ以外なら次のラウンドを始める
+  async #advance(state: GameState) {
+    if (isFinalRound(state)) return this.#finishGame(state);
+    this.#startNextRound();
+  }
+
+  #startNextRound() {
+    const state = this.ctx.storage.kv.get<GameState>(STATE_KEY);
+    if (!state) return;
+
+    const result = startRound(state, selectPrefectureAndMaterials());
+    if (!result.ok) return;
+
+    const nextState = result.value.state;
+    const round = nextState.currentRound!;
+
+    // ハイバネーションや再接続で失われないよう、送る前に保存する
+    this.ctx.storage.kv.put(STATE_KEY, nextState);
+
+    for (const ws of this.sessions.keys()) {
+      // ラウンド開始の通知と、1枚目の資料を送る
+      sendMessage(ws, {
+        type: "roundStart",
+        roundNumber: round.roundNumber,
+        totalRounds: TOTAL_ROUNDS,
+        materialCount: round.materials.length,
+      });
+      sendMessage(ws, {
+        type: "material",
+        index: 0,
+        material: round.materials[0],
+      });
+    }
+  }
+
+  // 得点を確定して全員に結果を公開し、一定時間後に次のラウンドへ進む予約をする
+  async #revealRound(state: GameState) {
+    const result = finishRound(state);
+    if (!result.ok) return;
+
+    const nextState = result.value.state;
+    const round = nextState.currentRound!;
+
+    this.ctx.storage.kv.put(STATE_KEY, nextState);
+    await this.ctx.storage.setAlarm(Date.now() + AUTO_ADVANCE_MS);
+
+    // 公開後は、全員に正解と得点を送る
+    const results = Object.entries(round.players).map(([userId, player]) => ({
+      userId,
+      answer: player.answer,
+      openedCount: player.openedCount,
+      roundScore: result.value.results[userId]?.roundScore ?? 0,
+      totalScore: (nextState.scores[userId] ?? []).reduce((a, b) => a + b, 0),
+    }));
+
+    for (const ws of this.sessions.keys()) {
+      sendMessage(ws, {
+        type: "reveal",
+        roundNumber: round.roundNumber,
+        correctPrefectureId: round.prefectureId,
+        results,
+      });
+    }
+  }
+
+  // 最終ラウンドの公開後にゲームを終え、全員に最終結果を送って、D1のルームを終了にする
+  async #finishGame(state: GameState) {
+    const result = finishGame(state);
+    if (!result.ok) return;
+
+    const roomsRepository = new RoomsRepository(createDB(this.env.DB));
+    await roomsRepository.finish(this.ctx.id.name!);
+
+    const nextState = result.value.state;
+    this.ctx.storage.kv.put(STATE_KEY, nextState);
+
+    const results = Object.entries(nextState.scores).map(([userId, roundScores]) => ({
+      userId,
+      roundScores,
+      totalScore: roundScores.reduce((a, b) => a + b, 0),
+    }));
+    for (const ws of this.sessions.keys()) sendMessage(ws, { type: "gameEnd", results });
   }
 }
