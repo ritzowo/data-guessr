@@ -5,7 +5,9 @@ import type { AppEnv } from "../factory";
 import { authMiddleware } from "../middlewares/auth";
 
 export const usersRoute = new Hono<AppEnv>().use(authMiddleware).get("/me", async (c) => {
-  const user = await new UsersRepository(c.var.db).findById(c.var.userId);
+  const usersRepository = new UsersRepository(c.var.db);
+
+  const user = await usersRepository.findById(c.var.userId);
   if (!user) throw new HTTPException(404, { message: "user not found" });
   return c.json(user);
 });
