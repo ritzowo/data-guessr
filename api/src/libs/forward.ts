@@ -1,4 +1,4 @@
-export const USER_ID_HEADER = "X-User-Id";
+export const USER_ID_HEADER = "DG-User-Id";
 
 type Forwardable = { fetch(request: Request): Promise<Response> };
 

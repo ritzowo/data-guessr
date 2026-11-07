@@ -1,24 +1,47 @@
 import { DurableObject } from "cloudflare:workers";
+import { type GameState } from "../domain/room";
 import { USER_ID_HEADER } from "../libs/forward";
 
-type Attachment = { userId: string };
+const STATE_KEY = "state";
 
 export class Room extends DurableObject<Env> {
-  async init(ownerId: string): Promise<void> {
-    await this.ctx.storage.put("ownerId", ownerId);
+  sessions: Map<WebSocket, { userId: string }>;
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.sessions = new Map();
+
+    this.ctx.getWebSockets().forEach((ws) => {
+      const attachment = ws.deserializeAttachment();
+      if (attachment) {
+        this.sessions.set(ws, { ...attachment });
+      }
+    });
+  }
+
+  async init(createdBy: string) {
+    if (this.ctx.storage.kv.get<GameState>(STATE_KEY)) return;
+
+    const state: GameState = { ownerId: createdBy, phase: "waiting", currentRound: null, scores: { [createdBy]: [] } };
+    this.ctx.storage.kv.put(STATE_KEY, state);
   }
 
   async fetch(request: Request): Promise<Response> {
+    // Workerが認証したuserIdは、接続のリクエストのヘッダーでしか届かない
     const userId = request.headers.get(USER_ID_HEADER);
-    if (!userId) return new Response("unauthorized", { status: 401 });
+    if (!userId) return new Response("Unauthorized", { status: 401 });
 
-    const ownerId = await this.ctx.storage.get<string>("ownerId");
-    if (!ownerId) return new Response("room not found", { status: 404 });
-    if (ownerId !== userId) return new Response("forbidden", { status: 403 });
+    //  初期化済みのルームで、ルームを作った持ち主だけを通す
+    const state = this.ctx.storage.kv.get<GameState>(STATE_KEY);
+    if (!state) return new Response("Room not found", { status: 404 });
+    if (state.ownerId !== userId) return new Response("Forbidden", { status: 403 });
 
-    const { 0: client, 1: server } = new WebSocketPair();
+    const webSocketPair = new WebSocketPair();
+    const [client, server] = Object.values(webSocketPair);
+
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ userId } satisfies Attachment);
+
+    server.serializeAttachment({ userId });
+    this.sessions.set(server, { userId });
 
     return new Response(null, {
       status: 101,
@@ -26,15 +49,12 @@ export class Room extends DurableObject<Env> {
     });
   }
 
-  webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
-    const attachment = ws.deserializeAttachment() as Attachment | null;
-    if (!attachment) return ws.close(1008, "unauthorized");
-
-    const { userId } = attachment;
-    ws.send(JSON.stringify({ type: "echo", userId, message, connections: this.ctx.getWebSockets().length }));
+  async webSocketMessage(ws: WebSocket, message: ArrayBuffer | string) {
+    ws.send(`[Durable Object] message: ${message}, connections: ${this.ctx.getWebSockets().length}`);
   }
 
-  webSocketClose(ws: WebSocket, code: number, reason: string): void {
+  async webSocketClose(ws: WebSocket, code: number, reason: string, wasClean: boolean) {
     ws.close(code, reason);
+    this.sessions.delete(ws);
   }
 }
