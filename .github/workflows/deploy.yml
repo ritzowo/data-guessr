@@ -28,4 +28,4 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Deploy api
-        run: pnpm --filter api deploy
+        run: pnpm --filter api run deploy
