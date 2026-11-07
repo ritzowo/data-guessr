@@ -20,5 +20,5 @@ app.onError((err, c) => {
 });
 
 export type AppType = typeof app;
-
+export { Room } from "./durable-objects/room";
 export default app;
