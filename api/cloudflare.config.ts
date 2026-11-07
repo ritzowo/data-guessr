@@ -6,6 +6,11 @@ export default defineConfig({
     name: "data-guessr",
     compatibilityDate: "2026-11-04",
     entrypoint,
-    // env: {},
+    env: {
+      DB: bindings.d1 ({
+        name: "data_guessr",
+        id: "032753c4-60c5-4d49-928c-aea650f0c25b",
+      })
+    },
   },
 });

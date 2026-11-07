@@ -31,5 +31,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Migrate D1 (api)
+        if: matrix.package == 'api'
+        working-directory: api
+        run: >
+          pnpm cf d1 migrations apply 032753c4-60c5-4d49-928c-aea650f0c25b --dir migrations --pattern "migrations/*/migration.sql"
+
       - name: Deploy ${{ matrix.package }}
         run: pnpm --filter ${{ matrix.package }} run deploy

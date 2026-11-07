@@ -1,9 +1,12 @@
-import { Hono } from "hono";
+import { factory } from "./factory";
+import { usersRoute } from "./routes/users";
 
-const app = new Hono().basePath("/api");
+const app = factory
+  .createApp()
+  .basePath("/api")
+  .get("/health", (c) => c.text("ok"))
+  .route("/users", usersRoute);
 
-app.get("/health", (c) => {
-  return c.text("ok");
-});
+export type AppType = typeof app;
 
 export default app;

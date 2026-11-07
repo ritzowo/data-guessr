@@ -9,11 +9,15 @@
     "typecheck": "cf workers types && tsc"
   },
   "dependencies": {
-    "hono": "^4.13.16"
+    "@hono/zod-validator": "^0.9.1",
+    "drizzle-orm": "1.0.0-rc.5",
+    "hono": "^4.13.16",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "beta",
     "cf": "^1.0.0-beta.28",
+    "drizzle-kit": "1.0.0-rc.5",
     "typescript": "^7.0.2",
     "vite": "^8.3.0"
   }
