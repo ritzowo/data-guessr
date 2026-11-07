@@ -1,3 +1,5 @@
+import { randomInt } from "node:crypto";
+import type { ErrorCode } from "shared";
 import { addRoundScores } from "./score";
 import type { GameState, Round } from "./types";
 
@@ -10,14 +12,14 @@ export const MATERIALS_PER_ROUND = 7;
 export const AUTO_ADVANCE_MS = 10000;
 
 export const selectPrefectureAndMaterials = (): Pick<Round, "prefectureId" | "materials"> => {
-  const prefectureId = Math.floor(Math.random() * 47) + 1;
+  const prefectureId = randomInt(1, 48);
   const materials = Array.from({ length: MATERIALS_PER_ROUND }, (_, i) => ({
     content: `都道府県${prefectureId}の資料${i + 1}`,
   }));
   return { prefectureId, materials };
 };
 
-type ActionResult<T> = { ok: true; value: T } | { ok: false; reason: string };
+type ActionResult<T> = { ok: true; value: T } | { ok: false; reason: ErrorCode };
 
 export const openNextMaterial = (
   state: GameState,
