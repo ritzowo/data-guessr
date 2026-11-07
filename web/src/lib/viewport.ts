@@ -1,134 +1,88 @@
-// ドットがにじまないよう、地図の 1 ドットは常にデバイスピクセルの整数倍にする
-
-export type Rect = { x: number; y: number; width: number; height: number };
+/** Mac の画面の解像度（画面の画素） */
+export const SCREEN_WIDTH = 196;
+export const SCREEN_HEIGHT = 150;
 
 export type MapView = {
-  /** 地図 1 ドットあたりのデバイスピクセル数（整数） */
-  zoom: number;
-  x: number;
-  y: number;
+  /** 画面の中心に来る地図上の点（マス単位） */
+  cx: number;
+  cy: number;
+  /** 地図 1 マスあたりの画面の画素数 */
+  scale: number;
 };
 
-export type ZoomRange = { min: number; max: number };
+export type MapSize = { width: number; height: number };
 
-const MAX_ZOOM_FACTOR = 8;
-const KEEP_VISIBLE = 0.25;
-
-export function zoomRange(
-  screen: Rect,
-  mapWidth: number,
-  mapHeight: number,
-  dpr: number,
-): ZoomRange {
-  const min = Math.max(
-    1,
-    Math.floor(
-      Math.min(
-        (screen.width * dpr) / mapWidth,
-        (screen.height * dpr) / mapHeight,
-      ),
-    ),
-  );
-  return { min, max: min * MAX_ZOOM_FACTOR };
+/** 最小は地図全体が画面に収まる倍率、最大は 1 マスが画面の 1 画素になる倍率 */
+export function scaleRange(map: MapSize): { min: number; max: number } {
+  const min = Math.min(SCREEN_WIDTH / map.width, SCREEN_HEIGHT / map.height);
+  return { min, max: Math.max(min, 1) };
 }
 
-const snap = (v: number, dpr: number) => Math.round(v * dpr) / dpr;
+/** 画面の幅・高さのうち、地図と重ねておく割合（地図の方が小さければ地図の大きさに対して） */
+const KEEP_COVERED = 0.75;
 
-/**
- * 地図を見失わないよう、地図と画面の重なりが一定以上残る範囲に位置を制限する。
- * 隙間を許すのは、地図の端の近くでもカーソル位置を基準にした拡大を崩さないため。
- */
-export function clampView(
-  view: MapView,
-  screen: Rect,
-  mapWidth: number,
-  mapHeight: number,
-  dpr: number,
-): MapView {
-  const scale = view.zoom / dpr;
-  const w = mapWidth * scale;
-  const h = mapHeight * scale;
-
-  const clampAxis = (pos: number, size: number, start: number, len: number) => {
-    const keep = Math.min(size, len) * KEEP_VISIBLE;
-    return Math.min(start + len - keep, Math.max(start - size + keep, pos));
+/** 地図を見失わないよう、画面と地図の重なりが一定以上残る範囲に中心を制限する */
+export function clampView(view: MapView, map: MapSize): MapView {
+  const { min, max } = scaleRange(map);
+  const scale = Math.min(max, Math.max(min, view.scale));
+  const clampAxis = (c: number, screen: number, size: number) => {
+    const half = screen / 2 / scale;
+    const need = Math.min(2 * half, size) * KEEP_COVERED;
+    return Math.min(size - need + half, Math.max(need - half, c));
   };
-
   return {
-    zoom: view.zoom,
-    x: snap(clampAxis(view.x, w, screen.x, screen.width), dpr),
-    y: snap(clampAxis(view.y, h, screen.y, screen.height), dpr),
+    scale,
+    cx: clampAxis(view.cx, SCREEN_WIDTH, map.width),
+    cy: clampAxis(view.cy, SCREEN_HEIGHT, map.height),
   };
 }
 
-export function fitView(
-  screen: Rect,
-  mapWidth: number,
-  mapHeight: number,
-  dpr: number,
-): MapView {
-  const { min } = zoomRange(screen, mapWidth, mapHeight, dpr);
-  const scale = min / dpr;
-  return clampView(
-    {
-      zoom: min,
-      x: screen.x + (screen.width - mapWidth * scale) / 2,
-      y: screen.y + (screen.height - mapHeight * scale) / 2,
-    },
-    screen,
-    mapWidth,
-    mapHeight,
-    dpr,
-  );
+export function fitView(map: MapSize): MapView {
+  return { cx: map.width / 2, cy: map.height / 2, scale: scaleRange(map).min };
 }
 
+/** 画面の画素座標 → 地図のマス座標 */
+export function screenToMap(view: MapView, sx: number, sy: number) {
+  return {
+    x: view.cx + (sx - SCREEN_WIDTH / 2) / view.scale,
+    y: view.cy + (sy - SCREEN_HEIGHT / 2) / view.scale,
+  };
+}
+
+/** (sx, sy) の下にある地図上の点を動かさずに倍率を factor 倍する */
 export function zoomAt(
   view: MapView,
-  nextZoom: number,
-  anchorX: number,
-  anchorY: number,
-  screen: Rect,
-  mapWidth: number,
-  mapHeight: number,
-  dpr: number,
+  factor: number,
+  sx: number,
+  sy: number,
+  map: MapSize,
 ): MapView {
-  const { min, max } = zoomRange(screen, mapWidth, mapHeight, dpr);
-  const zoom = Math.min(max, Math.max(min, Math.round(nextZoom)));
-  if (zoom === view.zoom) return view;
-  const ratio = zoom / view.zoom;
+  const { min, max } = scaleRange(map);
+  const scale = Math.min(max, Math.max(min, view.scale * factor));
+  const p = screenToMap(view, sx, sy);
   return clampView(
     {
-      zoom,
-      x: anchorX - (anchorX - view.x) * ratio,
-      y: anchorY - (anchorY - view.y) * ratio,
+      scale,
+      cx: p.x - (sx - SCREEN_WIDTH / 2) / scale,
+      cy: p.y - (sy - SCREEN_HEIGHT / 2) / scale,
     },
-    screen,
-    mapWidth,
-    mapHeight,
-    dpr,
+    map,
   );
 }
 
-export function toCell(
+/** 画面の画素で (dx, dy) だけ地図を動かす */
+export function panBy(
   view: MapView,
-  px: number,
-  py: number,
-  mapWidth: number,
-  mapHeight: number,
-  dpr: number,
-): { gx: number; gy: number } | null {
-  const scale = view.zoom / dpr;
-  const gx = Math.floor((px - view.x) / scale);
-  const gy = Math.floor((py - view.y) / scale);
-  if (gx < 0 || gy < 0 || gx >= mapWidth || gy >= mapHeight) return null;
-  return { gx, gy };
-}
-
-export function contains(rect: Rect, px: number, py: number): boolean {
-  return (
-    px >= rect.x &&
-    py >= rect.y &&
-    px < rect.x + rect.width &&
-    py < rect.y + rect.height
+  dx: number,
+  dy: number,
+  map: MapSize,
+): MapView {
+  return clampView(
+    {
+      scale: view.scale,
+      cx: view.cx - dx / view.scale,
+      cy: view.cy - dy / view.scale,
+    },
+    map,
   );
 }
