@@ -8,7 +8,9 @@
     Texture,
   } from "pixi.js";
   import pcUrl from "../assets/pc.png";
+  import papersUrl from "../assets/papers.png";
   import { buildPixelMap, SEA } from "./pixelMap";
+  import { loadPixelFont, renderPixelText, type TextBox } from "./pixelText";
   import { createScreenBuffer, renderScreen } from "./screen";
   import {
     fitView,
@@ -19,24 +21,30 @@
     type MapView,
   } from "./viewport";
 
+  export type Paper = { title: string; body: string };
+
   type Props = {
     selectedId?: number | null;
+    paper: Paper;
     onhover?: (id: number | null, name: string | null) => void;
     onselect?: (id: number, name: string) => void;
-    anchor?: "center" | "bottom-right";
   };
 
   let {
     selectedId = $bindable(null),
+    paper,
     onhover,
     onselect,
-    anchor = "center",
   }: Props = $props();
 
-  // pc.png の大きさと、透明にくり抜かれた画面の範囲（ドット単位）。
-  // 絵を描き直して画面の位置が変わったらここを直す。
-  const PC = { width: 142, height: 153 };
-  const PC_SCREEN = { x: 22, y: 15, width: 98, height: 75 };
+  // 画像の大きさと、画像の中の位置（ドット単位）。絵を描き直したらここを直す。
+  const PC = { width: 142, height: 157 };
+  const PC_SCREEN = { x: 22, y: 19, width: 98, height: 75 };
+  const PAPER = { width: 99, height: 135 };
+  const PAPER_TITLE = { x: 6, y: 6, width: 87, height: 12 };
+  const PAPER_BODY = { x: 6, y: 24, width: 87, height: 105 };
+  const INK = [0, 0, 0] as const;
+
   // 画面の 1 画素は Mac の 1 ドットのこの分の 1 の大きさ
   const SCREEN_DENSITY = SCREEN_WIDTH / PC_SCREEN.width;
   const CLICK_TOLERANCE = 4;
@@ -48,12 +56,26 @@
 
   let container: HTMLDivElement;
   let hoverId = $state<number | null>(null);
-  let source: BufferImageSource | null = null;
+  let screenSource: BufferImageSource | null = null;
+
+  type TextLayer = {
+    box: TextBox;
+    pixels: Uint8Array;
+    source: BufferImageSource;
+  };
+  let titleLayer: TextLayer | null = null;
+  let bodyLayer: TextLayer | null = null;
 
   function draw() {
-    if (!source) return;
+    if (!screenSource) return;
     renderScreen(buf, map, view, hoverId, selectedId);
-    source.update();
+    screenSource.update();
+  }
+
+  function writeText(layer: TextLayer | null, text: string) {
+    if (!layer) return;
+    layer.pixels.set(renderPixelText(text, layer.box, INK));
+    layer.source.update();
   }
 
   $effect(() => {
@@ -63,10 +85,27 @@
     draw();
   });
 
+  $effect(() => {
+    writeText(titleLayer, paper.title);
+    writeText(bodyLayer, paper.body);
+  });
+
   function setHover(id: number | null) {
     if (id === hoverId) return;
     hoverId = id;
     onhover?.(id, id === null ? null : (map.names.get(id) ?? null));
+  }
+
+  function createTextLayer(box: TextBox): TextLayer {
+    const pixels = new Uint8Array(box.width * box.height * 4);
+    const source = new BufferImageSource({
+      resource: pixels,
+      width: box.width,
+      height: box.height,
+      format: "rgba8unorm",
+      scaleMode: "nearest",
+    });
+    return { box, pixels, source };
   }
 
   onMount(() => {
@@ -75,33 +114,51 @@
     let destroyed = false;
 
     const pcSprite = new Sprite();
+    const paperSprite = new Sprite();
     let screenSprite: Sprite | null = null;
+    let titleSprite: Sprite | null = null;
+    let bodySprite: Sprite | null = null;
 
     // 画面の位置（CSS ピクセル）と、画面の 1 画素の大きさ（CSS ピクセル）
     let screenX = 0;
     let screenY = 0;
     let pixelSize = 1;
 
+    // 左半分に書類、右半分の右下に Mac を置く。どちらも同じ倍率にしてドットを揃える。
     // Mac のドットも画面の画素もデバイスピクセルの整数倍になるよう、
-    // Mac の拡大率を SCREEN_DENSITY の倍数に揃えて置く
+    // 倍率を SCREEN_DENSITY の倍数に揃える。
     function layout() {
       const dpr = app.renderer.resolution;
       const { width, height } = app.screen;
+      const snap = (v: number) => Math.round(v * dpr) / dpr;
       const fit = Math.floor(
-        Math.min((width * dpr) / PC.width, (height * dpr) / PC.height),
+        Math.min(((width / 2) * dpr) / PC.width, (height * dpr) / PC.height),
       );
       const dev = Math.max(SCREEN_DENSITY, fit - (fit % SCREEN_DENSITY));
       const s = dev / dpr;
-      const freeX = width - PC.width * s;
-      const freeY = height - PC.height * s;
-      const edge = anchor === "bottom-right";
-      const ox = Math.round((edge ? freeX : freeX / 2) * dpr) / dpr;
-      const oy = Math.round((edge ? freeY : freeY / 2) * dpr) / dpr;
-      pcSprite.scale.set(s);
-      pcSprite.position.set(ox, oy);
 
-      screenX = ox + PC_SCREEN.x * s;
-      screenY = oy + PC_SCREEN.y * s;
+      const pcX = snap(width - PC.width * s);
+      const pcY = snap(height - PC.height * s);
+      pcSprite.scale.set(s);
+      pcSprite.position.set(pcX, pcY);
+
+      const paperX = snap((width / 2 - PAPER.width * s) / 2);
+      const paperY = snap((height - PAPER.height * s) / 2);
+      paperSprite.scale.set(s);
+      paperSprite.position.set(paperX, paperY);
+      titleSprite?.scale.set(s);
+      titleSprite?.position.set(
+        paperX + PAPER_TITLE.x * s,
+        paperY + PAPER_TITLE.y * s,
+      );
+      bodySprite?.scale.set(s);
+      bodySprite?.position.set(
+        paperX + PAPER_BODY.x * s,
+        paperY + PAPER_BODY.y * s,
+      );
+
+      screenX = pcX + PC_SCREEN.x * s;
+      screenY = pcY + PC_SCREEN.y * s;
       pixelSize = s / SCREEN_DENSITY;
       screenSprite?.scale.set(pixelSize);
       screenSprite?.position.set(screenX, screenY);
@@ -203,8 +260,10 @@
         autoDensity: true,
       }),
       Assets.load<Texture>(pcUrl),
+      Assets.load<Texture>(papersUrl),
+      loadPixelFont(),
     ])
-      .then(([, pcTexture]) => {
+      .then(([, pcTexture, papersTexture]) => {
         if (destroyed) {
           app.destroy({ removeView: true });
           return;
@@ -212,27 +271,43 @@
         ready = true;
         container.appendChild(app.canvas);
 
-        pcTexture.source.scaleMode = "nearest";
+        for (const t of [pcTexture, papersTexture]) {
+          t.source.scaleMode = "nearest";
+        }
         pcSprite.texture = pcTexture;
+        paperSprite.texture = papersTexture;
 
-        source = new BufferImageSource({
+        screenSource = new BufferImageSource({
           resource: buf.pixels,
           width: SCREEN_WIDTH,
           height: SCREEN_HEIGHT,
           format: "rgba8unorm",
           scaleMode: "nearest",
         });
-        screenSprite = new Sprite(new Texture({ source }));
+        screenSprite = new Sprite(new Texture({ source: screenSource }));
+
+        titleLayer = createTextLayer({ ...PAPER_TITLE, align: "center" });
+        bodyLayer = createTextLayer(PAPER_BODY);
+        titleSprite = new Sprite(new Texture({ source: titleLayer.source }));
+        bodySprite = new Sprite(new Texture({ source: bodyLayer.source }));
 
         // 画面の四隅の丸みは、上に重ねる Mac の黒いベゼルが隠す
-        app.stage.addChild(screenSprite, pcSprite);
+        app.stage.addChild(
+          paperSprite,
+          titleSprite,
+          bodySprite,
+          screenSprite,
+          pcSprite,
+        );
 
         draw();
+        writeText(titleLayer, paper.title);
+        writeText(bodyLayer, paper.body);
         layout();
         app.renderer.on("resize", layout);
       })
       .catch((err) => {
-        console.error("JapanMap: 初期化に失敗しました", err);
+        console.error("DeskScene: 初期化に失敗しました", err);
       });
 
     container.addEventListener("pointerdown", onDown);
@@ -249,19 +324,22 @@
       container.removeEventListener("pointerleave", onLeave);
       container.removeEventListener("wheel", onWheel);
       if (ready) {
-        // pc.png のテクスチャは Assets のキャッシュに残すので破棄しない
-        screenSprite?.texture.destroy(true);
+        // pc.png と papers.png のテクスチャは Assets のキャッシュに残すので破棄しない
+        for (const sprite of [screenSprite, titleSprite, bodySprite]) {
+          sprite?.texture.destroy(true);
+        }
         app.destroy({ removeView: true }, { children: true });
       }
-      source = null;
+      screenSource = null;
+      titleLayer = null;
+      bodyLayer = null;
     };
   });
 </script>
 
 <div
   bind:this={container}
-  class="max-h-full w-full touch-none select-none"
-  style:aspect-ratio="{PC.width} / {PC.height}"
+  class="fixed inset-0 touch-none select-none"
   role="img"
-  aria-label="日本の都道府県地図"
+  aria-label="日本の都道府県地図と書類"
 ></div>
