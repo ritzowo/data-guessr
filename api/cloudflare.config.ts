@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, exports } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
@@ -6,6 +6,9 @@ export default defineConfig({
     name: "data-guessr",
     compatibilityDate: "2026-11-04",
     entrypoint,
+    exports: {
+      Room: exports.durableObject({ storage: "sqlite" }),
+    },
     env: {
       DB: bindings.d1({
         name: "data_guessr",
