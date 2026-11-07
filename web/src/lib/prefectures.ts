@@ -19,17 +19,13 @@ function reverseRings(geometry: Geometry): Geometry {
   if (geometry.type === "Polygon") {
     return {
       ...geometry,
-      coordinates: geometry.coordinates.map((ring: Position[]) =>
-        ring.slice().reverse(),
-      ),
+      coordinates: geometry.coordinates.map((ring: Position[]) => ring.slice().reverse()),
     };
   }
   if (geometry.type === "MultiPolygon") {
     return {
       ...geometry,
-      coordinates: geometry.coordinates.map((poly: Position[][]) =>
-        poly.map((ring) => ring.slice().reverse()),
-      ),
+      coordinates: geometry.coordinates.map((poly: Position[][]) => poly.map((ring) => ring.slice().reverse())),
     };
   }
   return geometry;
