@@ -1,10 +1,5 @@
 import { SEA, type PixelMap } from "./pixelMap";
-import {
-  screenToMap,
-  SCREEN_HEIGHT,
-  SCREEN_WIDTH,
-  type MapView,
-} from "./viewport";
+import { screenToMap, SCREEN_HEIGHT, SCREEN_WIDTH, type MapView } from "./viewport";
 
 export const COLORS = {
   screen: [0xff, 0xff, 0xff],
@@ -66,18 +61,13 @@ export function renderScreen(
 
   // 沖縄の枠を画面の画素に置き換える
   const tl = mapToScreen(view, map.frame.x, map.frame.y);
-  const br = mapToScreen(
-    view,
-    map.frame.x + map.frame.width,
-    map.frame.y + map.frame.height,
-  );
+  const br = mapToScreen(view, map.frame.x + map.frame.width, map.frame.y + map.frame.height);
   const fx0 = Math.round(tl.x);
   const fy0 = Math.round(tl.y);
   const fx1 = Math.round(br.x) - 1;
   const fy1 = Math.round(br.y) - 1;
   const isFrame = (sx: number, sy: number) =>
-    ((sx === fx0 || sx === fx1) && sy >= fy0 && sy <= fy1) ||
-    ((sy === fy0 || sy === fy1) && sx >= fx0 && sx <= fx1);
+    ((sx === fx0 || sx === fx1) && sy >= fy0 && sy <= fy1) || ((sy === fy0 || sy === fy1) && sx >= fx0 && sx <= fx1);
 
   for (let sy = 0; sy < H; sy++) {
     for (let sx = 0; sx < W; sx++) {

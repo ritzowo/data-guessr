@@ -31,11 +31,39 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Check api secrets
+        if: matrix.package == 'api'
+        env:
+          ACCESS_TOKEN_SECRET: ${{ secrets.ACCESS_TOKEN_SECRET }}
+          GOOGLE_ID: ${{ secrets.GOOGLE_ID }}
+          GOOGLE_SECRET: ${{ secrets.GOOGLE_SECRET }}
+        run: |
+          # 環境変数は空の値でもファイルの値を上書きするため、未設定のままデプロイしない
+          for name in ACCESS_TOKEN_SECRET GOOGLE_ID GOOGLE_SECRET; do
+            if [ -z "${!name}" ]; then
+              echo "::error::GitHub Secretsに $name が設定されていません"
+              exit 1
+            fi
+          done
+
       - name: Migrate D1 (api)
         if: matrix.package == 'api'
         working-directory: api
         run: >
-          pnpm cf d1 migrations apply 032753c4-60c5-4d49-928c-aea650f0c25b --dir migrations --pattern "migrations/*/migration.sql"
+          pnpm cf d1 migrations apply 032753c4-60c5-4d49-928c-aea650f0c25b
+          --dir migrations --pattern "migrations/*/migration.sql"
 
-      - name: Deploy ${{ matrix.package }}
-        run: pnpm --filter ${{ matrix.package }} run deploy
+      - name: Deploy api
+        if: matrix.package == 'api'
+        working-directory: api
+        env:
+          ACCESS_TOKEN_SECRET: ${{ secrets.ACCESS_TOKEN_SECRET }}
+          GOOGLE_ID: ${{ secrets.GOOGLE_ID }}
+          GOOGLE_SECRET: ${{ secrets.GOOGLE_SECRET }}
+        run: |
+          cp .dev.vars.example "$RUNNER_TEMP/secrets.env"
+          pnpm run deploy --secrets-file "$RUNNER_TEMP/secrets.env"
+
+      - name: Deploy web
+        if: matrix.package == 'web'
+        run: pnpm --filter web run deploy

@@ -5,6 +5,8 @@ export const users = sqliteTable("users", {
     .primaryKey()
     .notNull()
     .$defaultFn(() => crypto.randomUUID()),
+  googleSub: text("google_sub").notNull().unique(),
+  name: text("name").notNull(),
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()
     .$defaultFn(() => new Date()),

@@ -38,12 +38,7 @@ function polygonsOf(feature: PrefFeature): Position[][][] {
  * リング群を偶奇規則で塗る。各マスの中心が内側なら塗る。
  * 行ごとに辺との交点を求めて区間を塗るので、マスごとの内外判定より大幅に速い。
  */
-function fillRings(
-  rings: Ring[],
-  width: number,
-  height: number,
-  fill: (k: number) => void,
-): void {
+function fillRings(rings: Ring[], width: number, height: number, fill: (k: number) => void): void {
   const rows = new Map<number, number[]>();
   for (const ring of rings) {
     for (let n = 0; n < ring.length; n++) {
@@ -72,15 +67,9 @@ function fillRings(
   }
 }
 
-export function buildPixelMap(
-  width = 800,
-  features: PrefFeature[] = getPrefectures(),
-): PixelMap {
+export function buildPixelMap(width = 800, features: PrefFeature[] = getPrefectures()): PixelMap {
   const fc = { type: "FeatureCollection", features } as never;
-  const projection: GeoProjection = geoMercator().fitSize(
-    [PROJECTION_SIZE, PROJECTION_SIZE],
-    fc,
-  );
+  const projection: GeoProjection = geoMercator().fitSize([PROJECTION_SIZE, PROJECTION_SIZE], fc);
   const path = geoPath(projection);
 
   function mainIslandBounds(feature: PrefFeature): Bounds {
@@ -128,14 +117,8 @@ export function buildPixelMap(
   const insetDX = targetX - ok[0][0] * INSET_SCALE;
   const insetDY = targetY - ok[0][1] * INSET_SCALE;
 
-  const toGrid = (x: number, y: number): [number, number] => [
-    (x - viewX0) / cell,
-    (y - viewY0) / cell,
-  ];
-  const ringsOf = (
-    feature: PrefFeature,
-    transform: (x: number, y: number) => [number, number],
-  ): Ring[] =>
+  const toGrid = (x: number, y: number): [number, number] => [(x - viewX0) / cell, (y - viewY0) / cell];
+  const ringsOf = (feature: PrefFeature, transform: (x: number, y: number) => [number, number]): Ring[] =>
     polygonsOf(feature).flatMap((poly) =>
       poly.map((ring) =>
         ring.map(([lon, lat]) => {
@@ -182,9 +165,7 @@ export function buildPixelMap(
     }
   }
   fillRings(
-    ringsOf(okinawa, (x, y) =>
-      toGrid(x * INSET_SCALE + insetDX, y * INSET_SCALE + insetDY),
-    ),
+    ringsOf(okinawa, (x, y) => toGrid(x * INSET_SCALE + insetDX, y * INSET_SCALE + insetDY)),
     width,
     height,
     (k) => {
@@ -192,8 +173,6 @@ export function buildPixelMap(
     },
   );
 
-  const names = new Map(
-    features.map((f) => [f.properties.id, f.properties.nam_ja]),
-  );
+  const names = new Map(features.map((f) => [f.properties.id, f.properties.nam_ja]));
   return { width, height, prefIds, hitIds, frame, names };
 }

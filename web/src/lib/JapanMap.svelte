@@ -1,23 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import {
-    Application,
-    Assets,
-    BufferImageSource,
-    Sprite,
-    Texture,
-  } from "pixi.js";
+  import { Application, Assets, BufferImageSource, Sprite, Texture } from "pixi.js";
   import pcUrl from "../assets/pc.png";
   import { buildPixelMap, SEA } from "./pixelMap";
   import { createScreenBuffer, renderScreen } from "./screen";
-  import {
-    fitView,
-    panBy,
-    SCREEN_HEIGHT,
-    SCREEN_WIDTH,
-    zoomAt,
-    type MapView,
-  } from "./viewport";
+  import { fitView, panBy, SCREEN_HEIGHT, SCREEN_WIDTH, zoomAt, type MapView } from "./viewport";
 
   type Props = {
     selectedId?: number | null;
@@ -26,12 +13,7 @@
     anchor?: "center" | "bottom-right";
   };
 
-  let {
-    selectedId = $bindable(null),
-    onhover,
-    onselect,
-    anchor = "center",
-  }: Props = $props();
+  let { selectedId = $bindable(null), onhover, onselect, anchor = "center" }: Props = $props();
 
   // pc.png の大きさと、透明にくり抜かれた画面の範囲（ドット単位）。
   // 絵を描き直して画面の位置が変わったらここを直す。
@@ -87,9 +69,7 @@
     function layout() {
       const dpr = app.renderer.resolution;
       const { width, height } = app.screen;
-      const fit = Math.floor(
-        Math.min((width * dpr) / PC.width, (height * dpr) / PC.height),
-      );
+      const fit = Math.floor(Math.min((width * dpr) / PC.width, (height * dpr) / PC.height));
       const dev = Math.max(SCREEN_DENSITY, fit - (fit % SCREEN_DENSITY));
       const s = dev / dpr;
       const freeX = width - PC.width * s;

@@ -50,13 +50,7 @@ export function screenToMap(view: MapView, sx: number, sy: number) {
 }
 
 /** (sx, sy) の下にある地図上の点を動かさずに倍率を factor 倍する */
-export function zoomAt(
-  view: MapView,
-  factor: number,
-  sx: number,
-  sy: number,
-  map: MapSize,
-): MapView {
+export function zoomAt(view: MapView, factor: number, sx: number, sy: number, map: MapSize): MapView {
   const { min, max } = scaleRange(map);
   const scale = Math.min(max, Math.max(min, view.scale * factor));
   const p = screenToMap(view, sx, sy);
@@ -71,12 +65,7 @@ export function zoomAt(
 }
 
 /** 画面の画素で (dx, dy) だけ地図を動かす */
-export function panBy(
-  view: MapView,
-  dx: number,
-  dy: number,
-  map: MapSize,
-): MapView {
+export function panBy(view: MapView, dx: number, dy: number, map: MapSize): MapView {
   return clampView(
     {
       scale: view.scale,
