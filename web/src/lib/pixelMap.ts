@@ -3,19 +3,15 @@ import { getPrefectures, type PrefFeature } from "./prefectures";
 
 export const OKINAWA_ID = 47;
 
-/** 海（どの県にも属さないマス） */
 const SEA = 0;
 
 export type PixelMap = {
   width: number;
   height: number;
-  /** 見た目用の県コード（0 = 海） */
   prefIds: Uint8Array;
   /** 当たり判定用の県コード。沖縄インセットの枠内はすべて沖縄 */
   hitIds: Uint8Array;
-  /** 隣のマスと県が違う境界のマス */
   border: Uint8Array;
-  /** 沖縄インセットの枠線のマス */
   frame: Uint8Array;
   names: Map<number, string>;
 };
@@ -28,10 +24,6 @@ const INSET_MARGIN = 14;
 const INSET_SCALE = 1.8;
 const FRAME_PAD = 10;
 
-/**
- * 都道府県を横 width マスの格子に変換する。
- * 投影・余白・沖縄インセットの考え方は SVG 版と同じ。
- */
 export function buildPixelMap(
   width = 160,
   features: PrefFeature[] = getPrefectures(),
@@ -84,7 +76,6 @@ export function buildPixelMap(
     maxY = Math.max(maxY, by1);
   }
 
-  // 沖縄本島を本土の左上へ拡大して置く
   const ok = mainIslandBounds(okinawa);
   const targetX = minX + INSET_MARGIN;
   const targetY = minY + INSET_MARGIN;
@@ -108,7 +99,6 @@ export function buildPixelMap(
 
   const candidates = mainland.map((f) => ({ f, b: path.bounds(f) }));
 
-  // 枠線のマスの範囲
   const fi0 = Math.floor((frameX0 - viewX0) / cell);
   const fi1 = Math.floor((frameX1 - viewX0) / cell);
   const fj0 = Math.floor((frameY0 - viewY0) / cell);
@@ -171,14 +161,13 @@ export function buildPixelMap(
 }
 
 export const COLORS = {
-  pref: [0xcb, 0xd5, 0xe1], // slate-300
-  hover: [0x93, 0xc5, 0xfd], // blue-300
-  selected: [0x25, 0x63, 0xeb], // blue-600
+  pref: [0xcb, 0xd5, 0xe1],
+  hover: [0x93, 0xc5, 0xfd],
+  selected: [0x25, 0x63, 0xeb],
   border: [0xff, 0xff, 0xff],
-  frame: [0xcb, 0xd5, 0xe1], // slate-300
+  frame: [0xcb, 0xd5, 0xe1],
 } as const;
 
-/** 状態に合わせて RGBA のピクセル配列を塗る */
 export function paint(
   pixels: Uint8Array,
   map: PixelMap,

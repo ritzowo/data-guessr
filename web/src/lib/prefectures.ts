@@ -5,9 +5,9 @@ import raw from "../data/japan.json";
 export type PrefProps = {
   /** 県コード 1-47 */
   id: number;
-  /** 和名（例: 東京都） */
+  /** 和名 */
   nam_ja: string;
-  /** 英名（例: Tokyo To） */
+  /** 英名 */
   nam: string;
 };
 
@@ -15,7 +15,6 @@ export type PrefFeature = Feature<Geometry, PrefProps>;
 
 const fc = raw as unknown as { features: PrefFeature[] };
 
-/** MultiPolygon / Polygon の全リングを反転する */
 function reverseRings(geometry: Geometry): Geometry {
   if (geometry.type === "Polygon") {
     return {
@@ -50,7 +49,6 @@ function normalizeWinding(feature: PrefFeature): PrefFeature {
 
 let cache: PrefFeature[] | null = null;
 
-/** 47 都道府県のフィーチャ配列（巻き方向を正規化済み） */
 export function getPrefectures(): PrefFeature[] {
   if (!cache) cache = fc.features.map(normalizeWinding);
   return cache;
