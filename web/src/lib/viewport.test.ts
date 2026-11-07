@@ -1,14 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  clampView,
-  fitView,
-  panBy,
-  scaleRange,
-  screenToMap,
-  SCREEN_HEIGHT,
-  SCREEN_WIDTH,
-  zoomAt,
-} from "./viewport";
+import { clampView, fitView, panBy, scaleRange, screenToMap, SCREEN_HEIGHT, SCREEN_WIDTH, zoomAt } from "./viewport";
 
 const map = { width: 800, height: 911 };
 

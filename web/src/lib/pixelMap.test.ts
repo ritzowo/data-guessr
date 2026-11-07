@@ -22,16 +22,8 @@ describe("buildPixelMap", () => {
 
   it("沖縄インセットの枠内はどこを押しても沖縄になる", () => {
     const { frame, width } = map;
-    for (
-      let j = Math.ceil(frame.y);
-      j < Math.floor(frame.y + frame.height);
-      j++
-    ) {
-      for (
-        let i = Math.ceil(frame.x);
-        i < Math.floor(frame.x + frame.width);
-        i++
-      ) {
+    for (let j = Math.ceil(frame.y); j < Math.floor(frame.y + frame.height); j++) {
+      for (let i = Math.ceil(frame.x); i < Math.floor(frame.x + frame.width); i++) {
         expect(map.hitIds[j * width + i]).toBe(OKINAWA_ID);
       }
     }
@@ -40,16 +32,8 @@ describe("buildPixelMap", () => {
   it("沖縄本島は枠の中に描かれ、本土は枠の中に描かれない", () => {
     const { frame, width } = map;
     const inside = new Set<number>();
-    for (
-      let j = Math.ceil(frame.y);
-      j < Math.floor(frame.y + frame.height);
-      j++
-    ) {
-      for (
-        let i = Math.ceil(frame.x);
-        i < Math.floor(frame.x + frame.width);
-        i++
-      ) {
+    for (let j = Math.ceil(frame.y); j < Math.floor(frame.y + frame.height); j++) {
+      for (let i = Math.ceil(frame.x); i < Math.floor(frame.x + frame.width); i++) {
         inside.add(map.prefIds[j * width + i]);
       }
     }

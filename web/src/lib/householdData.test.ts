@@ -1,16 +1,9 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import {
-  formatYen,
-  ItemCycle,
-  parseHouseholdCsv,
-  shuffledIndices,
-} from "./householdData";
+import { formatYen, ItemCycle, parseHouseholdCsv, shuffledIndices } from "./householdData";
 
-const csv = new TextDecoder("shift_jis").decode(
-  readFileSync(new URL("../assets/SSDSE-C-2026.csv", import.meta.url)),
-);
+const csv = new TextDecoder("shift_jis").decode(readFileSync(new URL("../assets/SSDSE-C-2026.csv", import.meta.url)));
 
 describe("parseHouseholdCsv", () => {
   const data = parseHouseholdCsv(csv);
@@ -42,9 +35,7 @@ describe("parseHouseholdCsv", () => {
 describe("shuffledIndices", () => {
   it("0 〜 n-1 をちょうど 1 回ずつ含む", () => {
     const order = shuffledIndices(50);
-    expect([...order].sort((a, b) => a - b)).toEqual(
-      Array.from({ length: 50 }, (_, i) => i),
-    );
+    expect([...order].sort((a, b) => a - b)).toEqual(Array.from({ length: 50 }, (_, i) => i));
   });
 });
 

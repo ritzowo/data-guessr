@@ -16,11 +16,7 @@ export function loadPixelFont(): Promise<void> {
 }
 
 /** 1 文字ずつ幅を測り、maxWidth を超える前で折り返す（日本語は単語の区切りがないため） */
-export function wrapText(
-  text: string,
-  maxWidth: number,
-  measure: (ch: string) => number,
-): string[] {
+export function wrapText(text: string, maxWidth: number, measure: (ch: string) => number): string[] {
   const lines: string[] = [];
   for (const paragraph of text.split("\n")) {
     let line = "";
@@ -66,11 +62,7 @@ export type TextBox = {
  * 文字をドット単位で描いた RGBA 画像を返す（1 ピクセル = 1 ドット）。
  * はみ出した行は描かない。
  */
-export function renderPixelText(
-  text: string,
-  box: TextBox,
-  color: readonly [number, number, number],
-): Uint8Array {
+export function renderPixelText(text: string, box: TextBox, color: readonly [number, number, number]): Uint8Array {
   const canvas = document.createElement("canvas");
   canvas.width = box.width;
   canvas.height = box.height;
@@ -87,8 +79,7 @@ export function renderPixelText(
     const chars = [...line];
     const lineWidth = chars.reduce((w, ch) => w + measure(ch), 0);
     // 文字の位置を整数に揃えて、ドットが格子からずれないようにする
-    let x =
-      box.align === "center" ? Math.floor((box.width - lineWidth) / 2) : 0;
+    let x = box.align === "center" ? Math.floor((box.width - lineWidth) / 2) : 0;
     for (const ch of chars) {
       ctx.fillText(ch, x, row * PIXEL_FONT_SIZE);
       x += measure(ch);

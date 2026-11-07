@@ -15,8 +15,7 @@ describe("renderScreen", () => {
     const buf = createScreenBuffer();
     renderScreen(buf, map, fitView(map), null, null);
     const seen = new Set(buf.prefIds);
-    for (let id = 1; id <= 47; id++)
-      expect(seen.has(id), map.names.get(id)).toBe(true);
+    for (let id = 1; id <= 47; id++) expect(seen.has(id), map.names.get(id)).toBe(true);
   });
 
   it("海は画面の色、選択した県は選択色で塗られる", () => {
@@ -34,10 +33,7 @@ describe("renderScreen", () => {
     expect(colorAt(buf.pixels, sea)).toEqual([...COLORS.screen]);
 
     const filled = buf.prefIds.findIndex(
-      (v, k) =>
-        v === tokyo &&
-        buf.prefIds[k - 1] === tokyo &&
-        buf.prefIds[k - W] === tokyo,
+      (v, k) => v === tokyo && buf.prefIds[k - 1] === tokyo && buf.prefIds[k - W] === tokyo,
     );
     expect(filled).toBeGreaterThan(0);
     expect(colorAt(buf.pixels, filled)).toEqual([...COLORS.selected]);
@@ -57,10 +53,8 @@ describe("renderScreen", () => {
           if (id === SEA) continue;
           const left = buf.prefIds[k - 1];
           const top = buf.prefIds[k - W];
-          const differs =
-            (left !== SEA && left !== id) || (top !== SEA && top !== id);
-          const painted =
-            colorAt(buf.pixels, k).join() === COLORS.border.join();
+          const differs = (left !== SEA && left !== id) || (top !== SEA && top !== id);
+          const painted = colorAt(buf.pixels, k).join() === COLORS.border.join();
           if (painted) borders++;
           if (painted !== differs) mismatches++;
         }

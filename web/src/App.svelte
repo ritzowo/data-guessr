@@ -1,12 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import DeskScene, { type Paper } from "./lib/DeskScene.svelte";
-  import {
-    formatYen,
-    ItemCycle,
-    loadHouseholdData,
-    type HouseholdData,
-  } from "./lib/householdData";
+  import { formatYen, ItemCycle, loadHouseholdData, type HouseholdData } from "./lib/householdData";
 
   // 表示だけの試作。ゲームのシステムができたら、書類の内容はサーバーから受け取る。
 
@@ -34,8 +29,7 @@
   }
 
   const paper: Paper = $derived.by(() => {
-    const pref =
-      data && selectedId !== null ? data.byPref.get(selectedId) : undefined;
+    const pref = data && selectedId !== null ? data.byPref.get(selectedId) : undefined;
     if (!data || !pref || itemIndex === null) {
       return { title: selectedName ?? "―", body: "" };
     }
@@ -64,21 +58,11 @@
 
   <footer class="fixed bottom-2 left-3 text-xs text-slate-400">
     地図データ:
-    <a
-      class="underline"
-      href="https://github.com/dataofjapan/land"
-      target="_blank"
-      rel="noreferrer"
-    >
+    <a class="underline" href="https://github.com/dataofjapan/land" target="_blank" rel="noreferrer">
       dataofjapan/land
     </a>
     ／ 家計データ: 独立行政法人 統計センター
-    <a
-      class="underline"
-      href="https://www.nstac.go.jp/use/literacy/ssdse/"
-      target="_blank"
-      rel="noreferrer"
-    >
+    <a class="underline" href="https://www.nstac.go.jp/use/literacy/ssdse/" target="_blank" rel="noreferrer">
       SSDSE-C-2026
     </a>
     を加工して作成 ／ フォント: k8x12

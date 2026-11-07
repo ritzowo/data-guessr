@@ -1,25 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import {
-    Application,
-    Assets,
-    BufferImageSource,
-    Sprite,
-    Texture,
-  } from "pixi.js";
+  import { Application, Assets, BufferImageSource, Sprite, Texture } from "pixi.js";
   import pcUrl from "../assets/pc.png";
   import papersUrl from "../assets/papers.png";
   import { buildPixelMap, SEA } from "./pixelMap";
   import { loadPixelFont, renderPixelText, type TextBox } from "./pixelText";
   import { createScreenBuffer, renderScreen } from "./screen";
-  import {
-    fitView,
-    panBy,
-    SCREEN_HEIGHT,
-    SCREEN_WIDTH,
-    zoomAt,
-    type MapView,
-  } from "./viewport";
+  import { fitView, panBy, SCREEN_HEIGHT, SCREEN_WIDTH, zoomAt, type MapView } from "./viewport";
 
   export type Paper = { title: string; body: string };
 
@@ -34,14 +21,7 @@
     nextEnabled?: boolean;
   };
 
-  let {
-    selectedId = $bindable(null),
-    paper,
-    onhover,
-    onselect,
-    onnext,
-    nextEnabled = false,
-  }: Props = $props();
+  let { selectedId = $bindable(null), paper, onhover, onselect, onnext, nextEnabled = false }: Props = $props();
 
   // 画像の大きさと、画像の中の位置（ドット単位）。絵を描き直したらここを直す。
   const PC = { width: 142, height: 157 };
@@ -170,9 +150,7 @@
       const dpr = app.renderer.resolution;
       const { width, height } = app.screen;
       const snap = (v: number) => Math.round(v * dpr) / dpr;
-      const fit = Math.floor(
-        Math.min(((width / 2) * dpr) / PC.width, (height * dpr) / PC.height),
-      );
+      const fit = Math.floor(Math.min(((width / 2) * dpr) / PC.width, (height * dpr) / PC.height));
       const dev = Math.max(SCREEN_DENSITY, fit - (fit % SCREEN_DENSITY));
       const s = dev / dpr;
 
@@ -186,15 +164,9 @@
       paperSprite.scale.set(s);
       paperSprite.position.set(paperX, paperY);
       titleSprite?.scale.set(s);
-      titleSprite?.position.set(
-        paperX + PAPER_TITLE.x * s,
-        paperY + PAPER_TITLE.y * s,
-      );
+      titleSprite?.position.set(paperX + PAPER_TITLE.x * s, paperY + PAPER_TITLE.y * s);
       bodySprite?.scale.set(s);
-      bodySprite?.position.set(
-        paperX + PAPER_BODY.x * s,
-        paperY + PAPER_BODY.y * s,
-      );
+      bodySprite?.position.set(paperX + PAPER_BODY.x * s, paperY + PAPER_BODY.y * s);
       next = {
         x: paperX + NEXT_BUTTON.x * s,
         y: paperY + NEXT_BUTTON.y * s,
@@ -362,14 +334,7 @@
         nextSprite.visible = nextEnabled;
 
         // 画面の四隅の丸みは、上に重ねる Mac の黒いベゼルが隠す
-        app.stage.addChild(
-          paperSprite,
-          titleSprite,
-          bodySprite,
-          nextSprite,
-          screenSprite,
-          pcSprite,
-        );
+        app.stage.addChild(paperSprite, titleSprite, bodySprite, nextSprite, screenSprite, pcSprite);
 
         draw();
         writeText(titleLayer, paper.title);
@@ -396,12 +361,7 @@
       container.removeEventListener("wheel", onWheel);
       if (ready) {
         // pc.png と papers.png のテクスチャは Assets のキャッシュに残すので破棄しない
-        for (const sprite of [
-          screenSprite,
-          titleSprite,
-          bodySprite,
-          nextSprite,
-        ]) {
+        for (const sprite of [screenSprite, titleSprite, bodySprite, nextSprite]) {
           sprite?.texture.destroy(true);
         }
         app.destroy({ removeView: true }, { children: true });
