@@ -2,7 +2,7 @@ import { createFactory } from "hono/factory";
 import { createDB, type Database } from "./db";
 
 export interface AppEnv {
-  Bindings: { DB: D1Database };
+  Bindings: Env;
   Variables: { db: Database };
 }
 

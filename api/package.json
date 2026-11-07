@@ -9,6 +9,7 @@
     "typecheck": "cf workers types && tsc"
   },
   "dependencies": {
+    "@hono/oauth-providers": "^0.9.1",
     "@hono/zod-validator": "^0.9.1",
     "drizzle-orm": "1.0.0-rc.5",
     "hono": "^4.13.16",
