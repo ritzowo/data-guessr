@@ -27,8 +27,8 @@ jobs:
       - name: Check web
         run: pnpm --filter web check
 
-      - name: Build web
-        run: pnpm --filter web build
+      - name: Build web (deploy dry build)
+        run: pnpm --filter web exec cf build
 
       - name: Typecheck api
         run: pnpm --filter api typecheck
