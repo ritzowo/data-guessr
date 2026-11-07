@@ -1,6 +1,7 @@
 import { factory } from "./factory";
 import { HTTPException } from "hono/http-exception";
 import { authRoute } from "./routes/auth";
+import { roomsRoute } from "./routes/rooms";
 import { usersRoute } from "./routes/users";
 
 const app = factory
@@ -8,7 +9,8 @@ const app = factory
   .basePath("/api")
   .get("/health", (c) => c.text("ok"))
   .route("/auth", authRoute)
-  .route("/users", usersRoute);
+  .route("/users", usersRoute)
+  .route("/rooms", roomsRoute);
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) {

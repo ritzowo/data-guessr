@@ -1,12 +1,20 @@
 import { DurableObject } from "cloudflare:workers";
+import { USER_ID_HEADER } from "../libs/forward";
 
 type Attachment = { userId: string };
-export const USER_ID_HEADER = "X-User-Id";
 
 export class Room extends DurableObject<Env> {
+  async init(ownerId: string): Promise<void> {
+    await this.ctx.storage.put("ownerId", ownerId);
+  }
+
   async fetch(request: Request): Promise<Response> {
     const userId = request.headers.get(USER_ID_HEADER);
     if (!userId) return new Response("unauthorized", { status: 401 });
+
+    const ownerId = await this.ctx.storage.get<string>("ownerId");
+    if (!ownerId) return new Response("room not found", { status: 404 });
+    if (ownerId !== userId) return new Response("forbidden", { status: 403 });
 
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
