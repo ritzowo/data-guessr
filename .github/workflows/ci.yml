@@ -38,3 +38,24 @@ jobs:
 
       - name: Build api (deploy dry build)
         run: pnpm --filter api build
+
+      - name: Check api migrations history
+        run: pnpm --filter api exec drizzle-kit check
+
+      - name: Check api schema has migrations
+        working-directory: api
+        run: |
+          out=$(pnpm exec drizzle-kit generate --name ci_drift_check 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          if ! echo "$out" | grep -q "No schema changes" || [ -n "$(git status --porcelain -- migrations)" ]; then
+            echo "::error::schema.ts に対応するマイグレーションがありません。pnpm drizzle-kit generate を実行してコミットしてください"
+            git status --porcelain -- migrations
+            exit 1
+          fi
+
+      - name: Apply api migrations to an empty local D1
+        working-directory: api
+        run: >
+          pnpm cf d1 migrations apply 032753c4-60c5-4d49-928c-aea650f0c25b
+          --local --persist-to "$RUNNER_TEMP/d1"
+          --dir migrations --pattern "migrations/*/migration.sql"
