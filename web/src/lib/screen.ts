@@ -2,16 +2,16 @@ import { SEA, type PixelMap } from "./pixelMap";
 import { screenToMap, SCREEN_HEIGHT, SCREEN_WIDTH, type MapView } from "./viewport";
 
 export const COLORS = {
-  screen: [0xff, 0xff, 0xff],
-  grid: [0xe2, 0xe8, 0xf0],
-  pref: [0xcb, 0xd5, 0xe1],
-  hover: [0x93, 0xc5, 0xfd],
-  selected: [0x25, 0x63, 0xeb],
-  border: [0xff, 0xff, 0xff],
-  frame: [0xcb, 0xd5, 0xe1],
+  screen: [0xe4, 0xff, 0x7b],
+  grid: [0xd3, 0xeb, 0x6c],
+  pref: [0x7e, 0x89, 0x49],
+  hover: [0xb0, 0xc4, 0x5f],
+  selected: [0x2b, 0x2c, 0x25],
+  border: [0xe4, 0xff, 0x7b],
+  frame: [0x7e, 0x89, 0x49],
 } as const;
 
-/** グリッドの間隔（地図座標）。地図のパン・ズームに合わせて背景も動く */
+/** 地図座標上のグリッド間隔。パンとズームに合わせて画面上の間隔も変わる */
 export const SCREEN_GRID_SIZE = 48;
 
 function screenBackgroundAt(mapX: number, mapY: number, scale: number): readonly [number, number, number] {
@@ -38,9 +38,56 @@ export function createScreenBuffer(): ScreenBuffer {
   };
 }
 
+/** buf の矩形を color で塗る。画面の外にはみ出した部分は塗らない */
+export function fillRect(
+  buf: ScreenBuffer,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  color: readonly [number, number, number],
+): void {
+  for (let sy = Math.max(0, y); sy < Math.min(SCREEN_HEIGHT, y + height); sy++) {
+    for (let sx = Math.max(0, x); sx < Math.min(SCREEN_WIDTH, x + width); sx++) {
+      const o = (sy * SCREEN_WIDTH + sx) * 4;
+      buf.pixels[o] = color[0];
+      buf.pixels[o + 1] = color[1];
+      buf.pixels[o + 2] = color[2];
+      buf.pixels[o + 3] = 255;
+    }
+  }
+}
+
+/** RGBA の画素画像を buf に重ねる。alpha が 128 以上の画素だけ color で塗る */
+export function blitPixels(
+  buf: ScreenBuffer,
+  image: Uint8Array,
+  width: number,
+  x: number,
+  y: number,
+  color: readonly [number, number, number],
+): void {
+  const height = image.length / 4 / width;
+  for (let sy = 0; sy < height; sy++) {
+    for (let sx = 0; sx < width; sx++) {
+      const ix = x + sx;
+      const iy = y + sy;
+      if (ix < 0 || iy < 0 || ix >= SCREEN_WIDTH || iy >= SCREEN_HEIGHT) continue;
+      if (image[(sy * width + sx) * 4 + 3] < 128) continue;
+      const o = (iy * SCREEN_WIDTH + ix) * 4;
+      buf.pixels[o] = color[0];
+      buf.pixels[o + 1] = color[1];
+      buf.pixels[o + 2] = color[2];
+      buf.pixels[o + 3] = 255;
+    }
+  }
+}
+
 /**
  * 画面の各画素の中心が当たる地図のマスを引いて画面を描く。
  * 県境と沖縄の枠は画面の画素で描くので、どの倍率でも太さは 1 画素になる。
+ * @param blink true の位相では選択中の県を選択色ではなく画面色で塗る。
+ *   呼び出し側がこのトグルを繰り返すと、選択中の県が明滅して見える。
  */
 export function renderScreen(
   buf: ScreenBuffer,
@@ -48,6 +95,7 @@ export function renderScreen(
   view: MapView,
   hoverId: number | null,
   selectedId: number | null,
+  blink = false,
 ): void {
   const W = SCREEN_WIDTH;
   const H = SCREEN_HEIGHT;
@@ -97,7 +145,8 @@ export function renderScreen(
         if ((left !== SEA && left !== id) || (top !== SEA && top !== id)) {
           color = COLORS.border;
         } else if (id === selectedId) {
-          color = COLORS.selected;
+          // blink の位相では背景に溶け込ませ、選択中の県を明滅させる
+          color = blink ? screenBackgroundAt(mapPoint.x, mapPoint.y, view.scale) : COLORS.selected;
         } else if (id === hoverId) {
           color = COLORS.hover;
         } else {

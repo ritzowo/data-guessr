@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildPixelMap, SEA } from "./pixelMap";
-import { COLORS, createScreenBuffer, renderScreen } from "./screen";
+import { COLORS, createScreenBuffer, renderScreen, SCREEN_GRID_SIZE } from "./screen";
 import { fitView, SCREEN_HEIGHT, SCREEN_WIDTH, zoomAt } from "./viewport";
 
 const map = buildPixelMap();
@@ -18,7 +18,28 @@ describe("renderScreen", () => {
     for (let id = 1; id <= 47; id++) expect(seen.has(id), map.names.get(id)).toBe(true);
   });
 
-  it("海は画面の色、選択した県は選択色で塗られる", () => {
+  it("海の背景に地図座標と連動するグリッドを描く", () => {
+    const buf = createScreenBuffer();
+    const view = fitView(map);
+    renderScreen(buf, map, view, null, null);
+
+    const grid = buf.prefIds.findIndex((id, k) => {
+      if (id !== SEA) return false;
+      const sx = k % W;
+      const sy = Math.floor(k / W);
+      const mx = view.cx + (sx + 0.5 - W / 2) / view.scale;
+      const my = view.cy + (sy + 0.5 - SCREEN_HEIGHT / 2) / view.scale;
+      const width = 0.55 / view.scale;
+      return (
+        Math.abs(mx - Math.round(mx / SCREEN_GRID_SIZE) * SCREEN_GRID_SIZE) <= width ||
+        Math.abs(my - Math.round(my / SCREEN_GRID_SIZE) * SCREEN_GRID_SIZE) <= width
+      );
+    });
+    expect(grid).toBeGreaterThanOrEqual(0);
+    expect(colorAt(buf.pixels, grid)).toEqual([...COLORS.grid]);
+  });
+
+  it("選択した県は選択色で塗られ、blink の位相では画面色に反転する", () => {
     const buf = createScreenBuffer();
     const tokyo = 13;
     // 東京の上で拡大しておく
@@ -29,14 +50,24 @@ describe("renderScreen", () => {
     view = zoomAt(view, 4, k0 % W, Math.floor(k0 / W), map);
 
     renderScreen(buf, map, view, null, tokyo);
-    const sea = buf.prefIds.indexOf(SEA);
-    expect(colorAt(buf.pixels, sea)).toEqual([...COLORS.screen]);
-
     const filled = buf.prefIds.findIndex(
       (v, k) => v === tokyo && buf.prefIds[k - 1] === tokyo && buf.prefIds[k - W] === tokyo,
     );
     expect(filled).toBeGreaterThan(0);
     expect(colorAt(buf.pixels, filled)).toEqual([...COLORS.selected]);
+
+    // blink の位相では画面色に反転して明滅する
+    renderScreen(buf, map, view, null, tokyo, true);
+    const sx = filled % W;
+    const sy = Math.floor(filled / W);
+    const mapX = view.cx + (sx + 0.5 - W / 2) / view.scale;
+    const mapY = view.cy + (sy + 0.5 - SCREEN_HEIGHT / 2) / view.scale;
+    const lineWidth = 0.55 / view.scale;
+    const onGrid =
+      Math.abs(mapX - Math.round(mapX / SCREEN_GRID_SIZE) * SCREEN_GRID_SIZE) <= lineWidth ||
+      Math.abs(mapY - Math.round(mapY / SCREEN_GRID_SIZE) * SCREEN_GRID_SIZE) <= lineWidth;
+    const background = onGrid ? COLORS.grid : COLORS.screen;
+    expect(colorAt(buf.pixels, filled)).toEqual([...background]);
   });
 
   it("県境は画面の画素で描かれ、拡大しても太くならない", () => {
