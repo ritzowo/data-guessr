@@ -46,7 +46,7 @@ export class Room extends DurableObject<Env> {
     const userId = request.headers.get(USER_ID_HEADER);
     if (!userId) return new Response("Unauthorized", { status: 401 });
 
-    //  初期化済みのルームで、ルームを作った持ち主だけを通す
+    // 初期化済みのルームで、ルームを作った持ち主だけを通す
     const state = this.ctx.storage.kv.get<GameState>(STATE_KEY);
     if (!state) return new Response("Room not found", { status: 404 });
     if (state.ownerId !== userId) return new Response("Forbidden", { status: 403 });
@@ -60,7 +60,13 @@ export class Room extends DurableObject<Env> {
     this.sessions.set(server, { userId });
 
     // 接続が完了してかつ、ラウンドが始められる状況なら、次のラウンドを始める
-    if (state.phase === "waiting") this.#startNextRound();
+    if (state.phase === "waiting") {
+      this.#startNextRound();
+    } else {
+      // 途中から接続し直したユーザーには今の状態を送り、公開中なら結果も送り直す
+      sendMessage(server, this.#toSyncMessage(state, userId));
+      if (state.phase === "revealed") sendMessage(server, this.#toRevealMessage(state));
+    }
     return new Response(null, {
       status: 101,
       webSocket: client,
@@ -163,28 +169,12 @@ export class Room extends DurableObject<Env> {
     if (!result.ok) return;
 
     const nextState = result.value.state;
-    const round = nextState.currentRound!;
 
     this.ctx.storage.kv.put(STATE_KEY, nextState);
     await this.ctx.storage.setAlarm(Date.now() + AUTO_ADVANCE_MS);
 
     // 公開後は、全員に正解と得点を送る
-    const results = Object.entries(round.players).map(([userId, player]) => ({
-      userId,
-      answer: player.answer,
-      openedCount: player.openedCount,
-      roundScore: result.value.results[userId]?.roundScore ?? 0,
-      totalScore: (nextState.scores[userId] ?? []).reduce((a, b) => a + b, 0),
-    }));
-
-    for (const ws of this.sessions.keys()) {
-      sendMessage(ws, {
-        type: "reveal",
-        roundNumber: round.roundNumber,
-        correctPrefectureId: round.prefectureId,
-        results,
-      });
-    }
+    for (const ws of this.sessions.keys()) sendMessage(ws, this.#toRevealMessage(nextState));
   }
 
   // 最終ラウンドの公開後にゲームを終え、全員に最終結果を送って、D1のルームを終了にする
@@ -204,5 +194,44 @@ export class Room extends DurableObject<Env> {
       totalScore: roundScores.reduce((a, b) => a + b, 0),
     }));
     for (const ws of this.sessions.keys()) sendMessage(ws, { type: "gameEnd", results });
+  }
+
+  #toSyncMessage(state: GameState, userId: string): ServerMessage {
+    const round = state.currentRound;
+    const player = round?.players[userId];
+    return {
+      type: "sync",
+      phase: state.phase,
+      totalRounds: TOTAL_ROUNDS,
+      round:
+        round && player
+          ? {
+              roundNumber: round.roundNumber,
+              materialCount: round.materials.length,
+              openedMaterials: round.materials.slice(0, player.openedCount),
+              answer: player.answer,
+            }
+          : null,
+      totalScore: (state.scores[userId] ?? []).reduce((a, b) => a + b, 0),
+    };
+  }
+
+  #toRevealMessage(state: GameState): ServerMessage {
+    const round = state.currentRound!;
+    return {
+      type: "reveal",
+      roundNumber: round.roundNumber,
+      correctPrefectureId: round.prefectureId,
+      results: Object.entries(round.players).map(([userId, player]) => {
+        const scores = state.scores[userId] ?? [];
+        return {
+          userId,
+          answer: player.answer,
+          openedCount: player.openedCount,
+          roundScore: scores.at(-1) ?? 0,
+          totalScore: scores.reduce((a, b) => a + b, 0),
+        };
+      }),
+    };
   }
 }
