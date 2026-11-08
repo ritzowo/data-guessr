@@ -68,6 +68,8 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
         totalScore: z.number(),
       }),
     ),
+    // 次のラウンドへ自動で進むまでの時間。時計のずれに左右されないよう、時刻ではなく残りの時間を送る
+    advanceInMs: z.number().int(),
   }),
   z.object({
     type: z.literal("gameEnd"),

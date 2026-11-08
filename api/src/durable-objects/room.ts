@@ -67,7 +67,11 @@ export class Room extends DurableObject<Env> {
     } else {
       // 途中から接続し直したユーザーには今の状態を送り、公開中なら結果も送り直す
       sendMessage(server, this.#toSyncMessage(state, userId));
-      if (state.phase === "revealed") sendMessage(server, this.#toRevealMessage(state));
+      if (state.phase === "revealed") {
+        // 次のラウンドへ進むアラームの時刻から、残りの時間を出す
+        const alarm = await this.ctx.storage.getAlarm();
+        sendMessage(server, this.#toRevealMessage(state, Math.max(0, (alarm ?? Date.now()) - Date.now())));
+      }
     }
     return new Response(null, {
       status: 101,
@@ -181,7 +185,7 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(Date.now() + AUTO_ADVANCE_MS);
 
     // 公開後は、全員に正解と得点を送る
-    for (const ws of this.sessions.keys()) sendMessage(ws, this.#toRevealMessage(nextState));
+    for (const ws of this.sessions.keys()) sendMessage(ws, this.#toRevealMessage(nextState, AUTO_ADVANCE_MS));
   }
 
   // 最終ラウンドの公開後にゲームを終え、全員に最終結果を送って、D1のルームを終了にする
@@ -223,7 +227,7 @@ export class Room extends DurableObject<Env> {
     };
   }
 
-  #toRevealMessage(state: GameState): ServerMessage {
+  #toRevealMessage(state: GameState, advanceInMs: number): ServerMessage {
     const round = state.currentRound!;
     return {
       type: "reveal",
@@ -239,6 +243,7 @@ export class Room extends DurableObject<Env> {
           totalScore: scores.reduce((a, b) => a + b, 0),
         };
       }),
+      advanceInMs,
     };
   }
 }
