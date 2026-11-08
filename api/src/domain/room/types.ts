@@ -1,3 +1,5 @@
+import type { Material } from "shared";
+
 export type PlayerRound = {
   openedCount: number;
   answer: number | null;
@@ -7,7 +9,7 @@ export type PlayerRound = {
 export type Round = {
   roundNumber: number;
   prefectureId: number;
-  materials: { content: string }[];
+  materials: Material[];
   startedAt: number;
   players: Record<string, PlayerRound>;
 };

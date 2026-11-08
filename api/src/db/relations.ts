@@ -12,4 +12,14 @@ export const relations = defineRelations(schema, (r) => ({
       optional: false,
     }),
   },
+  datasets: {
+    values: r.many.datasetValues(),
+  },
+  datasetValues: {
+    dataset: r.one.datasets({
+      from: r.datasetValues.datasetId,
+      to: r.datasets.id,
+      optional: false,
+    }),
+  },
 }));

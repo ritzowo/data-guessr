@@ -1,9 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 import { clientMessageCodec, serverMessageCodec, type ServerMessage } from "shared";
 import { createDB } from "../db";
+import { DatasetsRepository } from "../db/repositories/datasets-repository";
 import { RoomsRepository } from "../db/repositories/rooms-repository";
 import {
-  selectPrefectureAndMaterials,
+  selectPrefectureId,
+  pickMaterials,
   startRound,
   openNextMaterial,
   judgeAnswer,
@@ -61,7 +63,7 @@ export class Room extends DurableObject<Env> {
 
     // 接続が完了してかつ、ラウンドが始められる状況なら、次のラウンドを始める
     if (state.phase === "waiting") {
-      this.#startNextRound();
+      await this.#startNextRound();
     } else {
       // 途中から接続し直したユーザーには今の状態を送り、公開中なら結果も送り直す
       sendMessage(server, this.#toSyncMessage(state, userId));
@@ -131,14 +133,19 @@ export class Room extends DurableObject<Env> {
   // 最終ラウンドの後なら終了し、それ以外なら次のラウンドを始める
   async #advance(state: GameState) {
     if (isFinalRound(state)) return this.#finishGame(state);
-    this.#startNextRound();
+    return this.#startNextRound();
   }
 
-  #startNextRound() {
+  async #startNextRound() {
+    const prefectureId = selectPrefectureId();
+    const datasetsRepository = new DatasetsRepository(createDB(this.env.DB));
+    const materials = pickMaterials(await datasetsRepository.findMaterialsByPrefectureId(prefectureId));
+
+    // D1を待つ間に他の処理が割り込むことがあるので、資料を取った後に状態を読む
     const state = this.ctx.storage.kv.get<GameState>(STATE_KEY);
     if (!state) return;
 
-    const result = startRound(state, selectPrefectureAndMaterials(), Date.now());
+    const result = startRound(state, { prefectureId, materials }, Date.now());
     if (!result.ok) return;
 
     const nextState = result.value.state;
