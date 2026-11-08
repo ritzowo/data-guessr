@@ -7,7 +7,6 @@ export const COLORS = {
   pref: [0x7e, 0x89, 0x49],
   hover: [0xb0, 0xc4, 0x5f],
   selected: [0x2b, 0x2c, 0x25],
-  selectedDim: [0x18, 0x19, 0x15],
   border: [0xe4, 0xff, 0x7b],
   frame: [0x7e, 0x89, 0x49],
 } as const;
@@ -88,7 +87,7 @@ export function blitPixels(
  * 画面の各画素の中心が当たる地図のマスを引いて画面を描く。
  * 県境と沖縄の枠は画面の画素で描くので、どの倍率でも太さは 1 画素になる。
  * @param blink true の位相では選択中の県を暗い選択色で塗る。
- *   通常の選択色との間で切り替えると、県が消えずに暗く明滅して見える。
+ *   未選択時の県色との間で切り替えると、県が消えずにはっきり明滅して見える。
  */
 export function renderScreen(
   buf: ScreenBuffer,
@@ -146,8 +145,8 @@ export function renderScreen(
         if ((left !== SEA && left !== id) || (top !== SEA && top !== id)) {
           color = COLORS.border;
         } else if (id === selectedId) {
-          // 選択県は残したまま、暗い色と通常色を交互に表示する
-          color = blink ? COLORS.selectedDim : COLORS.selected;
+          // 未選択時の県色と暗い選択色を交互に表示する
+          color = blink ? COLORS.selected : COLORS.pref;
         } else if (id === hoverId) {
           color = COLORS.hover;
         } else {

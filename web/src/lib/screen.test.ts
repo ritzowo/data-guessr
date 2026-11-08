@@ -39,7 +39,7 @@ describe("renderScreen", () => {
     expect(colorAt(buf.pixels, grid)).toEqual([...COLORS.grid]);
   });
 
-  it("選択した県は選択色と暗い選択色を交互に表示する", () => {
+  it("選択した県は未選択色と暗い選択色を交互に表示する", () => {
     const buf = createScreenBuffer();
     const tokyo = 13;
     // 東京の上で拡大しておく
@@ -54,11 +54,11 @@ describe("renderScreen", () => {
       (v, k) => v === tokyo && buf.prefIds[k - 1] === tokyo && buf.prefIds[k - W] === tokyo,
     );
     expect(filled).toBeGreaterThan(0);
-    expect(colorAt(buf.pixels, filled)).toEqual([...COLORS.selected]);
+    expect(colorAt(buf.pixels, filled)).toEqual([...COLORS.pref]);
 
-    // blink の位相でも県は消えず、暗い選択色で表示する
+    // blink の位相は未選択時より暗い選択色で表示する
     renderScreen(buf, map, view, null, tokyo, true);
-    expect(colorAt(buf.pixels, filled)).toEqual([...COLORS.selectedDim]);
+    expect(colorAt(buf.pixels, filled)).toEqual([...COLORS.selected]);
   });
 
   it("県境は画面の画素で描かれ、拡大しても太くならない", () => {
