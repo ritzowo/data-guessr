@@ -1,7 +1,7 @@
 import { bindings, defineConfig } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   worker: {
     name: "data-guessr",
     compatibilityDate: "2026-11-04",
@@ -14,6 +14,7 @@ export default defineConfig({
       ACCESS_TOKEN_SECRET: bindings.secret(),
       GOOGLE_ID: bindings.secret(),
       GOOGLE_SECRET: bindings.secret(),
+      WEB_ORIGIN: bindings.text(mode === "development" ? "http://localhost:5173" : ""),
     },
   },
-});
+}));

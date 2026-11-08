@@ -56,6 +56,7 @@ export type TextBox = {
   width: number;
   height: number;
   align?: "left" | "center";
+  fontSize?: number;
 };
 
 /**
@@ -67,13 +68,14 @@ export function renderPixelText(text: string, box: TextBox, color: readonly [num
   canvas.width = box.width;
   canvas.height = box.height;
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  ctx.font = `${PIXEL_FONT_SIZE}px ${PIXEL_FONT}`;
+  const fontSize = box.fontSize ?? PIXEL_FONT_SIZE;
+  ctx.font = `${fontSize}px ${PIXEL_FONT}`;
   ctx.textBaseline = "top";
   ctx.fillStyle = "#000";
 
   const measure = (ch: string) => Math.round(ctx.measureText(ch).width);
   const lines = wrapText(text, box.width, measure);
-  const maxLines = Math.floor(box.height / PIXEL_FONT_SIZE);
+  const maxLines = Math.floor(box.height / fontSize);
 
   lines.slice(0, maxLines).forEach((line, row) => {
     const chars = [...line];
@@ -81,7 +83,7 @@ export function renderPixelText(text: string, box: TextBox, color: readonly [num
     // 文字の位置を整数に揃えて、ドットが格子からずれないようにする
     let x = box.align === "center" ? Math.floor((box.width - lineWidth) / 2) : 0;
     for (const ch of chars) {
-      ctx.fillText(ch, x, row * PIXEL_FONT_SIZE);
+      ctx.fillText(ch, x, row * fontSize);
       x += measure(ch);
     }
   });

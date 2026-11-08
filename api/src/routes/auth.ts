@@ -11,11 +11,31 @@ const ACCESS_TOKEN_MAX_AGE = 60 * 60 * 24 * 7;
 
 export const authRoute = new Hono<AppEnv>()
   .use("/google", (c, next) =>
-    googleAuth({
-      client_id: c.env.GOOGLE_ID,
-      client_secret: c.env.GOOGLE_SECRET,
-      scope: ["openid", "profile"],
-    })(c, next),
+    (async () => {
+      const result = await googleAuth({
+        client_id: c.env.GOOGLE_ID,
+        client_secret: c.env.GOOGLE_SECRET,
+        redirect_uri: new URL("/api/auth/google", c.env.WEB_ORIGIN || c.req.url).toString(),
+        scope: ["openid", "profile"],
+      })(c, next);
+      const response = result ?? c.res;
+
+      // @hono/oauth-providers currently always marks its OAuth state cookie Secure.
+      // Local Vite development uses HTTP, so the browser would otherwise drop it.
+      if (new URL(c.req.url).protocol === "http:") {
+        const headers = new Headers(response.headers);
+        const setCookie = headers.get("set-cookie");
+        if (setCookie?.startsWith("state=")) {
+          headers.set("set-cookie", setCookie.replace(/;\s*Secure(?=;|$)/i, ""));
+          return new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers,
+          });
+        }
+      }
+      return response;
+    })(),
   )
   .get("/google", async (c) => {
     const profile = c.get("user-google");
@@ -41,7 +61,10 @@ export const authRoute = new Hono<AppEnv>()
       path: "/",
       maxAge: ACCESS_TOKEN_MAX_AGE,
     });
-    return c.redirect("/");
+    const targetOrigin = new URL(c.env.WEB_ORIGIN || c.req.url).origin;
+    return c.html(
+      `<!doctype html><meta charset="utf-8"><title>ログイン完了</title><script>window.opener?.postMessage({type:"data-guessr:login-complete"},${JSON.stringify(targetOrigin)});window.close();</script>`,
+    );
   })
   .post("/logout", (c) => {
     deleteCookie(c, ACCESS_TOKEN_COOKIE, { path: "/" });

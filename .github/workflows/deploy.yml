@@ -9,13 +9,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: cf deploy (${{ matrix.package }})
+  deploy-api:
+    name: cf deploy (api)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        package: [api, web]
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -32,7 +28,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Check api secrets
-        if: matrix.package == 'api'
         env:
           ACCESS_TOKEN_SECRET: ${{ secrets.ACCESS_TOKEN_SECRET }}
           GOOGLE_ID: ${{ secrets.GOOGLE_ID }}
@@ -47,14 +42,12 @@ jobs:
           done
 
       - name: Migrate D1 (api)
-        if: matrix.package == 'api'
         working-directory: api
         run: >
           pnpm cf d1 migrations apply 032753c4-60c5-4d49-928c-aea650f0c25b
           --dir migrations --pattern "migrations/*/migration.sql"
 
       - name: Deploy api
-        if: matrix.package == 'api'
         working-directory: api
         env:
           ACCESS_TOKEN_SECRET: ${{ secrets.ACCESS_TOKEN_SECRET }}
@@ -64,6 +57,24 @@ jobs:
           cp .dev.vars.example "$RUNNER_TEMP/secrets.env"
           pnpm run deploy --secrets-file "$RUNNER_TEMP/secrets.env"
 
+  deploy-web:
+    name: cf deploy (web)
+    needs: deploy-api
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
       - name: Deploy web
-        if: matrix.package == 'web'
         run: pnpm --filter web run deploy
