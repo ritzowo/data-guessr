@@ -18,12 +18,13 @@ export const authRoute = new Hono<AppEnv>()
     })(c, next),
   )
   .get("/google", async (c) => {
+    const usersRepository = new UsersRepository(c.var.db);
     const profile = c.get("user-google");
     if (!profile?.id || !profile.name) {
       throw new HTTPException(500, { message: "Googleのプロフィールを取得できませんでした" });
     }
 
-    const user = await new UsersRepository(c.var.db).upsertByGoogleSub({
+    const user = await usersRepository.upsertByGoogleSub({
       googleSub: profile.id,
       name: profile.name,
     });

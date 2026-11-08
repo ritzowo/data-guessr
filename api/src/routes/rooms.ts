@@ -17,7 +17,9 @@ export const roomsRoute = new Hono<AppEnv>()
   .use(authMiddleware)
   .post("/", zValidator("json", createRoomSchema), async (c) => {
     const body = c.req.valid("json");
-    const room = await new RoomsRepository(c.var.db).create({
+    const roomsRepository = new RoomsRepository(c.var.db);
+
+    const room = await roomsRepository.create({
       ownerId: c.var.userId,
       mode: body.mode,
     });
@@ -30,9 +32,10 @@ export const roomsRoute = new Hono<AppEnv>()
     if (c.req.header("Upgrade") !== "websocket") {
       throw new HTTPException(426, { message: "Expected Upgrade: websocket" });
     }
-
     const { id } = c.req.valid("param");
-    const room = await new RoomsRepository(c.var.db).findById(id);
+    const roomsRepository = new RoomsRepository(c.var.db);
+
+    const room = await roomsRepository.findById(id);
 
     if (!room || room.ownerId !== c.var.userId) throw new HTTPException(404, { message: "room not found" });
     if (room.status !== "active") throw new HTTPException(409, { message: "room is not active" });

@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import type { Database } from "..";
 import { rooms } from "../schema";
 
@@ -14,5 +15,9 @@ export class RoomsRepository {
 
   async findById(id: string) {
     return this.db.query.rooms.findFirst({ where: { id } });
+  }
+
+  async finish(id: string) {
+    await this.db.update(rooms).set({ status: "finished" }).where(eq(rooms.id, id));
   }
 }
