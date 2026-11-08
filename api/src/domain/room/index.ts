@@ -45,6 +45,7 @@ export const judgeAnswer = (
   state: GameState,
   userId: string,
   prefectureId: number,
+  now: number,
 ): ActionResult<{ state: GameState; isCorrect: boolean }> => {
   const currRound = state.currentRound;
   const player = currRound?.players[userId];
@@ -55,7 +56,10 @@ export const judgeAnswer = (
   // 回答を記録する
   const next: GameState = {
     ...state,
-    currentRound: { ...currRound, players: { ...currRound.players, [userId]: { ...player, answer: prefectureId } } },
+    currentRound: {
+      ...currRound,
+      players: { ...currRound.players, [userId]: { ...player, answer: prefectureId, answeredAt: now } },
+    },
   };
   return { ok: true, value: { state: next, isCorrect: prefectureId === currRound.prefectureId } };
 };
@@ -65,6 +69,7 @@ export const isFinalRound = (state: GameState) => state.currentRound?.roundNumbe
 export const startRound = (
   state: GameState,
   question: Pick<Round, "prefectureId" | "materials">,
+  now: number,
 ): ActionResult<{ state: GameState }> => {
   if (state.phase !== "waiting" && state.phase !== "revealed") return { ok: false, reason: "invalid_action" };
   if (isFinalRound(state)) return { ok: false, reason: "invalid_action" };
@@ -73,7 +78,10 @@ export const startRound = (
   const newRound: Round = {
     ...question,
     roundNumber: (state.currentRound?.roundNumber ?? 0) + 1,
-    players: Object.fromEntries(Object.keys(state.scores).map((userId) => [userId, { openedCount: 1, answer: null }])),
+    startedAt: now,
+    players: Object.fromEntries(
+      Object.keys(state.scores).map((userId) => [userId, { openedCount: 1, answer: null, answeredAt: null }]),
+    ),
   };
   return { ok: true, value: { state: { ...state, phase: "playing", currentRound: newRound } } };
 };

@@ -1,13 +1,18 @@
 import type { GameState, Round } from "./types";
 
+export const ROUND_TIME_LIMIT_SEC = 300;
+
 export type RoundResult = {
   isCorrect: boolean;
   openedCount: number;
+  materialCount: number;
+  elapsedSec: number;
 };
 
-export const calculateRoundScore = ({ isCorrect }: RoundResult): number => {
-  // TODO: スコアの計算の実装を行う
-  return isCorrect ? 1 : 0;
+export const calculateRoundScore = ({ isCorrect, openedCount, materialCount, elapsedSec }: RoundResult): number => {
+  if (!isCorrect) return 0;
+  const remainingSec = Math.max(ROUND_TIME_LIMIT_SEC - elapsedSec, 0);
+  return (materialCount - openedCount) * 1000 + remainingSec * 12;
 };
 
 // ラウンドの各プレイヤーの得点を計算し、これまでの得点に加える
@@ -17,7 +22,16 @@ export const addRoundScores = (round: Round, scores: GameState["scores"]) => {
 
   for (const [userId, player] of Object.entries(round.players)) {
     const isCorrect = player.answer === round.prefectureId;
-    const roundScore = calculateRoundScore({ isCorrect, openedCount: player.openedCount });
+    const elapsedSec = Math.floor(((player.answeredAt ?? round.startedAt) - round.startedAt) / 1000);
+
+    // プレイヤーのスコアを計算して、これまでの得点に加える
+    const roundScore = calculateRoundScore({
+      isCorrect,
+      openedCount: player.openedCount,
+      materialCount: round.materials.length,
+      elapsedSec,
+    });
+
     nextScores[userId] = [...(nextScores[userId] ?? []), roundScore];
     results[userId] = { isCorrect, roundScore };
   }
