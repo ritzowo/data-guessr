@@ -3,12 +3,23 @@ import { screenToMap, SCREEN_HEIGHT, SCREEN_WIDTH, type MapView } from "./viewpo
 
 export const COLORS = {
   screen: [0xff, 0xff, 0xff],
+  grid: [0xe2, 0xe8, 0xf0],
   pref: [0xcb, 0xd5, 0xe1],
   hover: [0x93, 0xc5, 0xfd],
   selected: [0x25, 0x63, 0xeb],
   border: [0xff, 0xff, 0xff],
   frame: [0xcb, 0xd5, 0xe1],
 } as const;
+
+/** グリッドの間隔（地図座標）。地図のパン・ズームに合わせて背景も動く */
+export const SCREEN_GRID_SIZE = 48;
+
+function screenBackgroundAt(mapX: number, mapY: number, scale: number): readonly [number, number, number] {
+  const lineWidth = 0.55 / scale;
+  const xDistance = Math.abs(mapX - Math.round(mapX / SCREEN_GRID_SIZE) * SCREEN_GRID_SIZE);
+  const yDistance = Math.abs(mapY - Math.round(mapY / SCREEN_GRID_SIZE) * SCREEN_GRID_SIZE);
+  return xDistance <= lineWidth || yDistance <= lineWidth ? COLORS.grid : COLORS.screen;
+}
 
 export type ScreenBuffer = {
   /** RGBA */
@@ -73,11 +84,12 @@ export function renderScreen(
     for (let sx = 0; sx < W; sx++) {
       const k = sy * W + sx;
       const id = prefIds[k];
+      const mapPoint = screenToMap(view, sx + 0.5, sy + 0.5);
       let color: readonly number[];
       if (isFrame(sx, sy)) {
         color = COLORS.frame;
       } else if (id === SEA) {
-        color = COLORS.screen;
+        color = screenBackgroundAt(mapPoint.x, mapPoint.y, view.scale);
       } else {
         // 県境は左と上だけで判定し、線の太さを 1 画素にする
         const left = sx > 0 ? prefIds[k - 1] : SEA;
