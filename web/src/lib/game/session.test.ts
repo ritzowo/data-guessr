@@ -19,7 +19,8 @@ class FakeWebSocket extends EventTarget {
   }
   close(code = 1000) {
     this.readyState = 3;
-    this.dispatchEvent(new CloseEvent("close", { code }));
+    // CloseEventはNode 23からなので、CIのNode 22でも動くようにcodeを付けたEventにする
+    this.dispatchEvent(Object.assign(new Event("close"), { code }));
   }
   open() {
     this.readyState = FakeWebSocket.OPEN;
