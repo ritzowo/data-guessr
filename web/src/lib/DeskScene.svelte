@@ -65,7 +65,7 @@
   /** 拡大したシーンの端に残す余白（CSS ピクセル） */
   const SCENE_EDGE = 16;
   /** PC の上側に追加する余白（CSS ピクセル） */
-  const SCENE_TOP_EXTRA = 8;
+  const SCENE_TOP_EXTRA = 20;
   const PAPER = { width: 88, height: 126 };
   const CLIP = { width: 22, height: 23, rise: 16 };
   const PAPER_TITLE = { x: 6, y: 31, width: 76, height: 12 };
