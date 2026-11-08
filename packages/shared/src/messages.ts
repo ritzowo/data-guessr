@@ -4,7 +4,15 @@ import { z } from "zod";
 export const prefectureIdSchema = z.number().int().min(1).max(47);
 
 export const materialSchema = z.object({
-  content: z.string(),
+  name: z.string(),
+  value: z.number(),
+  // 単位や対象の範囲などの説明
+  note: z.string(),
+  referenceYear: z.string(),
+  // 47都道府県の単純平均と、値÷平均の倍率。1つの県にしかないデータはnull
+  average: z.number().nullable(),
+  ratio: z.number().nullable(),
+  sourceUrl: z.string().nullable(),
 });
 export type Material = z.infer<typeof materialSchema>;
 

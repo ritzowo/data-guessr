@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import type { ErrorCode } from "shared";
+import type { ErrorCode, Material } from "shared";
 import { addRoundScores } from "./score";
 import type { GameState, Round } from "./types";
 
@@ -11,12 +11,16 @@ export const MATERIALS_PER_ROUND = 7;
 
 export const AUTO_ADVANCE_MS = 10000;
 
-export const selectPrefectureAndMaterials = (): Pick<Round, "prefectureId" | "materials"> => {
-  const prefectureId = randomInt(1, 48);
-  const materials = Array.from({ length: MATERIALS_PER_ROUND }, (_, i) => ({
-    content: `都道府県${prefectureId}の資料${i + 1}`,
-  }));
-  return { prefectureId, materials };
+export const selectPrefectureId = () => randomInt(1, 48);
+
+// TODO: 平均に近いデータから順に出し、上位・ワーストのデータを後半に、1つの県だけのデータを最後に回す
+export const pickMaterials = (materials: Material[]) => {
+  const shuffled = [...materials];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled.slice(0, MATERIALS_PER_ROUND);
 };
 
 type ActionResult<T> = { ok: true; value: T } | { ok: false; reason: ErrorCode };
@@ -73,6 +77,7 @@ export const startRound = (
 ): ActionResult<{ state: GameState }> => {
   if (state.phase !== "waiting" && state.phase !== "revealed") return { ok: false, reason: "invalid_action" };
   if (isFinalRound(state)) return { ok: false, reason: "invalid_action" };
+  if (question.materials.length === 0) return { ok: false, reason: "invalid_action" };
 
   // ラウンドの情報を更新して、playing に切り替える
   const newRound: Round = {
