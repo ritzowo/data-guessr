@@ -97,7 +97,7 @@ export class Room extends DurableObject<Env> {
         return sendMessage(ws, { type: "material", index, material: result.value.material });
       }
       case "answer": {
-        const result = judgeAnswer(state, session.userId, parsed.data.prefectureId);
+        const result = judgeAnswer(state, session.userId, parsed.data.prefectureId, Date.now());
         if (!result.ok) return sendMessage(ws, { type: "error", code: result.reason });
 
         // 全員が回答するまでは記録するだけ。正誤は全員がそろってから公開で一斉に伝える
@@ -138,7 +138,7 @@ export class Room extends DurableObject<Env> {
     const state = this.ctx.storage.kv.get<GameState>(STATE_KEY);
     if (!state) return;
 
-    const result = startRound(state, selectPrefectureAndMaterials());
+    const result = startRound(state, selectPrefectureAndMaterials(), Date.now());
     if (!result.ok) return;
 
     const nextState = result.value.state;
