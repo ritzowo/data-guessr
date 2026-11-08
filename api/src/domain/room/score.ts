@@ -12,7 +12,7 @@ export type RoundResult = {
 export const calculateRoundScore = ({ isCorrect, openedCount, materialCount, elapsedSec }: RoundResult): number => {
   if (!isCorrect) return 0;
   const remainingSec = Math.max(ROUND_TIME_LIMIT_SEC - elapsedSec, 0);
-  return (materialCount - openedCount) * 1000 + remainingSec * 12;
+  return (materialCount + 1 - openedCount) * 1000 + remainingSec * 12;
 };
 
 // ラウンドの各プレイヤーの得点を計算し、これまでの得点に加える
