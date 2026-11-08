@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
@@ -11,4 +12,6 @@ export default defineConfig({
       "/api": "http://localhost:8787",
     },
   },
+  // e2e/はPlaywrightで走らせるので、vitestには含めない
+  test: { include: ["src/**/*.test.ts"] },
 });
