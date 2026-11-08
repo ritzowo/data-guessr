@@ -10,7 +10,15 @@
   import { blitPixels, COLORS, createScreenBuffer, fillRect, renderScreen } from "./screen";
   import { fitView, panBy, SCREEN_HEIGHT, SCREEN_WIDTH, zoomAt, type MapView } from "./viewport";
 
-  export type Paper = { title: string; body: string; loginChecked?: boolean };
+  export type Paper = {
+    title: string;
+    body: string;
+    /** 横線の上に置く見出し（資料01 など） */
+    header?: string;
+    /** 下側に置く補足（平均との違いや、いつのデータか） */
+    footer?: string;
+    loginChecked?: boolean;
+  };
 
   type Props = {
     selectedId?: number | null;
@@ -25,6 +33,16 @@
     onnext?: () => void;
     /** ▶ ボタンを出すか */
     nextEnabled?: boolean;
+    /** 書類の ◀ ボタンが押されたとき */
+    onprev?: () => void;
+    /** ◀ ボタンを出すか */
+    prevEnabled?: boolean;
+    /** ◀ を右下（▶ の位置）に置く。▶ を出さない画面で、戻るボタンとして使う */
+    prevOnRight?: boolean;
+    /** 地図の県を選べるか */
+    selectable?: boolean;
+    /** 渡すと、県を選んだときに画面の中央で確定するかを聞き、確定したら呼ぶ */
+    onanswer?: (id: number) => void;
   };
 
   let {
@@ -38,6 +56,11 @@
     onselect,
     onnext,
     nextEnabled = false,
+    onprev,
+    prevEnabled = false,
+    prevOnRight = false,
+    selectable = true,
+    onanswer,
   }: Props = $props();
 
   // 画像の大きさと、画像の中の位置（ドット単位）。絵を描き直したらここを直す。
@@ -69,7 +92,12 @@
   const PAPER = { width: 88, height: 126 };
   const CLIP = { width: 22, height: 23, rise: 16 };
   const PAPER_TITLE = { x: 6, y: 31, width: 76, height: 12 };
+  // 紙の横線（上から 24 ドット）より上、クリップの下に置く
+  const PAPER_HEADER = { x: 6, y: 10, width: 76, height: 12 };
+  // タイトルがないときは、タイトルの行から書き始める。下の補足とは重ならないよう App 側で 4 行までにする
   const PAPER_BODY = { x: 6, y: 48, width: 76, height: 60 };
+  // ◀ ▶ ボタンと重ならないよう、左右をあける
+  const PAPER_FOOTER = { x: 14, y: 96, width: 60, height: 24 };
   const PAPER_LOGIN_STATUS = { x: 16, y: 48, width: 66, height: 12, fontSize: 11 };
   const LOGIN_MARK_SIZE = 9;
   const LOGIN_TICK = [
@@ -83,6 +111,8 @@
     [7, 1],
   ] as const;
   const NEXT_BUTTON = { x: 76, y: 111, width: 5, height: 9 };
+  // ◀ は ▶ と左右対称の位置に置く
+  const PREV_BUTTON = { x: PAPER.width - NEXT_BUTTON.x - NEXT_BUTTON.width };
   const INK = [0, 0, 0] as const;
   const RED_INK = [190, 44, 39] as const;
 
@@ -90,6 +120,19 @@
   const LABEL = { width: 36, height: 16, top: 2 };
   // ラベルの内側の文字の箱。枠 1px + 余白 1px をあける(都道府県名は全角 4 文字まで)
   const LABEL_TEXT = { width: 32, height: 12 };
+
+  /** 回答を確定するかを聞くモーダル(画素単位)。Mac の画面の中央に置く */
+  const MODAL = { width: 120, height: 62, shadow: 2 };
+  const MODAL_X = Math.floor((SCREEN_WIDTH - MODAL.width - MODAL.shadow) / 2);
+  const MODAL_Y = Math.floor((SCREEN_HEIGHT - MODAL.height - MODAL.shadow) / 2);
+  const MODAL_NAME = { y: 10, width: MODAL.width - 8, height: 12 };
+  const MODAL_DIVIDER_Y = 30;
+  // ボタンの位置はモーダルの左上から
+  const MODAL_BUTTONS = {
+    confirm: { x: 6, y: 38, width: 52, height: 17, label: "確定する" },
+    cancel: { x: 62, y: 38, width: 52, height: 17, label: "キャンセル" },
+  } as const;
+  type ModalButton = keyof typeof MODAL_BUTTONS;
 
   // 画面の 1 画素は Mac の 1 ドットのこの分の 1 の大きさ
   const SCREEN_DENSITY = SCREEN_WIDTH / PC_SCREEN.width;
@@ -105,6 +148,9 @@
   let container: HTMLDivElement;
   let relayout: (() => void) | null = null;
   let hoverId = $state<number | null>(null);
+  // 確定するかを聞いている県と、マウスが乗っているモーダルのボタン
+  let confirmId = $state<number | null>(null);
+  let modalHover = $state<ModalButton | null>(null);
   let screenSource: BufferImageSource | null = null;
   // 選択中の県の点滅の位相。state にせず、ticker から直接書き換える
   let blink = false;
@@ -123,26 +169,33 @@
     source: BufferImageSource;
   };
   let titleLayer: TextLayer | null = null;
+  let headerLayer: TextLayer | null = null;
   let bodyLayer: TextLayer | null = null;
+  let footerLayer: TextLayer | null = null;
+  // モーダルの文字。画面に焼き込むので sprite にはしない
+  let modalNameLayer: TextLayer | null = null;
+  let modalNameText: string | null = null;
+  let modalLabels: Record<ModalButton, Uint8Array> | null = null;
   let loginStatusLayer: TextLayer | null = null;
   let nameLayer: TextLayer | null = null;
   // nameLayer に焼き付けた県名。替わったときだけ文字を描き直す
   let labelName: string | null = null;
   let nextSprite: Sprite | null = null;
+  let prevSprite: Sprite | null = null;
   let loginStatusSprite: Sprite | null = null;
   let loginMarkSprite: Sprite | null = null;
   let loginMarkSource: BufferImageSource | null = null;
   let loginMarkPixels: Uint8Array | null = null;
 
-  /** ▶ の形を 1 ドット = 1 ピクセルで描く（中央の行が一番長い三角形） */
-  function triangleTexture(): Texture {
+  /** ▶ の形を 1 ドット = 1 ピクセルで描く（中央の行が一番長い三角形）。flip で ◀ にする */
+  function triangleTexture(flip = false): Texture {
     const { width: w, height: h } = NEXT_BUTTON;
     const pixels = new Uint8Array(w * h * 4);
     const mid = (h - 1) / 2;
     for (let y = 0; y < h; y++) {
       const len = Math.min(w, Math.floor(mid - Math.abs(y - mid)) + 1);
       for (let x = 0; x < len; x++) {
-        const o = (y * w + x) * 4;
+        const o = (y * w + (flip ? w - 1 - x : x)) * 4;
         pixels.set([...INK, 255], o);
       }
     }
@@ -161,8 +214,9 @@
     if (!screenSource) return;
     if (screenMode === "playing") {
       renderScreen(buf, map, view, hoverId, selectedId, blink);
-      // 地図の上に県名ラベルを焼き込む。blink で描き直しても消えない
-      stampLabel();
+      // 地図の上に県名ラベルかモーダルを焼き込む。blink で描き直しても消えない
+      if (confirmId !== null) stampModal(confirmId);
+      else stampLabel();
     } else {
       drawTerminal();
     }
@@ -239,6 +293,82 @@
     blitPixels(buf, nameLayer.pixels, LABEL_TEXT.width, x + 2, y + 2, INK);
   }
 
+  /** 1 画素の枠線 */
+  function strokeRect(x: number, y: number, width: number, height: number, color: readonly [number, number, number]) {
+    fillRect(buf, x, y, width, 1, color);
+    fillRect(buf, x, y + height - 1, width, 1, color);
+    fillRect(buf, x, y, 1, height, color);
+    fillRect(buf, x + width - 1, y, 1, height, color);
+  }
+
+  /** 確定するかを聞くモーダルを画面のバッファに焼き込む */
+  function stampModal(id: number) {
+    if (!modalNameLayer || !modalLabels) return;
+    // 後ろの地図を市松模様で暗くして、モーダルを浮かせる
+    for (let y = 0; y < SCREEN_HEIGHT; y++) {
+      for (let x = y % 2; x < SCREEN_WIDTH; x += 2) fillRect(buf, x, y, 1, 1, COLORS.pref);
+    }
+
+    const name = map.names.get(id) ?? "";
+    if (name !== modalNameText) {
+      modalNameText = name;
+      modalNameLayer.pixels.set(renderPixelText(name, modalNameLayer.box, INK));
+    }
+    const { width, height, shadow } = MODAL;
+    fillRect(buf, MODAL_X + shadow, MODAL_Y + shadow, width, height, INK);
+    fillRect(buf, MODAL_X, MODAL_Y, width, height, COLORS.screen);
+    strokeRect(MODAL_X, MODAL_Y, width, height, INK);
+    blitPixels(buf, modalNameLayer.pixels, MODAL_NAME.width, MODAL_X + 4, MODAL_Y + MODAL_NAME.y, INK);
+    fillRect(buf, MODAL_X + 6, MODAL_Y + MODAL_DIVIDER_Y, width - 12, 1, COLORS.pref);
+
+    for (const key of Object.keys(MODAL_BUTTONS) as ModalButton[]) {
+      const b = MODAL_BUTTONS[key];
+      const x = MODAL_X + b.x;
+      const y = MODAL_Y + b.y;
+      // マウスが乗っているボタンは色を反転させる
+      const active = modalHover === key;
+      fillRect(buf, x, y, b.width, b.height, active ? INK : COLORS.screen);
+      strokeRect(x, y, b.width, b.height, INK);
+      blitPixels(buf, modalLabels[key], b.width - 4, x + 2, y + 3, active ? COLORS.screen : INK);
+    }
+  }
+
+  /** 画面の画素座標にあるモーダルのボタン */
+  function modalButtonAt(p: { sx: number; sy: number } | null): ModalButton | null {
+    if (!p) return null;
+    for (const key of Object.keys(MODAL_BUTTONS) as ModalButton[]) {
+      const b = MODAL_BUTTONS[key];
+      const x = MODAL_X + b.x;
+      const y = MODAL_Y + b.y;
+      if (p.sx >= x && p.sx < x + b.width && p.sy >= y && p.sy < y + b.height) return key;
+    }
+    return null;
+  }
+
+  function overModal(p: { sx: number; sy: number } | null) {
+    return (
+      p !== null && p.sx >= MODAL_X && p.sx < MODAL_X + MODAL.width && p.sy >= MODAL_Y && p.sy < MODAL_Y + MODAL.height
+    );
+  }
+
+  function pressModal(button: ModalButton) {
+    const id = confirmId;
+    confirmId = null;
+    modalHover = null;
+    if (button === "confirm" && id !== null) onanswer?.(id);
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (confirmId === null) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      pressModal("confirm");
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      pressModal("cancel");
+    }
+  }
+
   function writeText(layer: TextLayer | null, text: string) {
     if (!layer) return;
     layer.pixels.set(renderPixelText(text, layer.box, INK));
@@ -251,6 +381,9 @@
     void selectedId;
     void screenMode;
     void menuIndex;
+    void confirmId;
+    void modalHover;
+    void prevOnRight;
     if (screenMode !== previousScreenMode) {
       previousScreenMode = screenMode;
       if (screenMode === "login") {
@@ -265,9 +398,21 @@
     draw();
   });
 
+  // 県を選べなくなったら、聞いている途中のモーダルも閉じる
+  $effect(() => {
+    if (!selectable || screenMode !== "playing") {
+      confirmId = null;
+      modalHover = null;
+    }
+  });
+
   $effect(() => {
     writeText(titleLayer, paper.title);
+    writeText(headerLayer, paper.header ?? "");
     writeText(bodyLayer, paper.body);
+    writeText(footerLayer, paper.footer ?? "");
+    // タイトルの有無で本文の位置が変わる
+    relayout?.();
     writeText(loginStatusLayer, "ログイン済み");
     const checked = paper.loginChecked ?? false;
     const isLoginScreen = screenMode === "login" || screenMode === "login-exit";
@@ -284,6 +429,8 @@
     // 先に読んでおかないと、nextSprite ができる前に依存として登録されない
     const enabled = nextEnabled;
     if (nextSprite) nextSprite.visible = enabled;
+    const prevShown = screenMode === "playing" && prevEnabled;
+    if (prevSprite) prevSprite.visible = prevShown;
   });
 
   function setHover(id: number | null) {
@@ -323,7 +470,9 @@
     const clipSprite = new Sprite();
     let screenSprite: Sprite | null = null;
     let titleSprite: Sprite | null = null;
+    let headerSprite: Sprite | null = null;
     let bodySprite: Sprite | null = null;
+    let footerSprite: Sprite | null = null;
     let onTick: ((ticker: { deltaMS: number }) => void) | null = null;
 
     // 画面の位置（CSS ピクセル）と、画面の 1 画素の大きさ（CSS ピクセル）
@@ -332,6 +481,7 @@
     let pixelSize = 1;
     // ▶ ボタンの範囲（CSS ピクセル）
     let next = { x: 0, y: 0, width: 0, height: 0 };
+    let prev = { x: 0, y: 0, width: 0, height: 0 };
     let loginAction = { x: 0, y: 0, width: 0, height: 0 };
 
     // 書類は左 3 割の中央、Mac とキーボードは右端よりに置く。どちらも同じ倍率にしてドットを揃える。
@@ -349,10 +499,13 @@
       clipSprite.visible = showPaper;
       if (titleSprite) titleSprite.visible = showPaper;
       if (bodySprite) bodySprite.visible = showPaper;
+      if (headerSprite) headerSprite.visible = showPaper;
+      if (footerSprite) footerSprite.visible = showPaper;
       const showLoginStatus = showPaper && (screenMode === "login" || screenMode === "login-exit");
       if (loginStatusSprite) loginStatusSprite.visible = showLoginStatus;
       if (loginMarkSprite) loginMarkSprite.visible = showLoginStatus;
       if (nextSprite) nextSprite.visible = screenMode === "playing" && nextEnabled;
+      if (prevSprite) prevSprite.visible = screenMode === "playing" && prevEnabled;
 
       // 紙(全幅)と Mac のまとまり(キーボード幅)が横に並ぶ。左右の余白と隙間を引き、
       // 高さはまとまり+上げ分が画面の高さの DESK_MAX_HEIGHT 以内に収まるかで倍率を決める
@@ -397,8 +550,13 @@
       clipSprite.position.set(paperX + ((PAPER.width - CLIP.width) * s) / 2, paperY - CLIP.rise * s);
       titleSprite?.scale.set(s);
       titleSprite?.position.set(paperX + PAPER_TITLE.x * s, paperY + PAPER_TITLE.y * s);
+      headerSprite?.scale.set(s);
+      headerSprite?.position.set(paperX + PAPER_HEADER.x * s, paperY + PAPER_HEADER.y * s);
       bodySprite?.scale.set(s);
-      bodySprite?.position.set(paperX + PAPER_BODY.x * s, paperY + (showLoginStatus ? 68 : PAPER_BODY.y) * s);
+      const bodyY = showLoginStatus ? 68 : paper.title ? PAPER_BODY.y : PAPER_TITLE.y;
+      bodySprite?.position.set(paperX + PAPER_BODY.x * s, paperY + bodyY * s);
+      footerSprite?.scale.set(s);
+      footerSprite?.position.set(paperX + PAPER_FOOTER.x * s, paperY + PAPER_FOOTER.y * s);
       loginStatusSprite?.scale.set(s);
       loginStatusSprite?.position.set(paperX + PAPER_LOGIN_STATUS.x * s, paperY + PAPER_LOGIN_STATUS.y * s);
       loginMarkSprite?.scale.set(s);
@@ -417,6 +575,9 @@
       };
       nextSprite?.scale.set(s);
       nextSprite?.position.set(next.x, next.y);
+      prev = { ...next, x: paperX + (prevOnRight ? NEXT_BUTTON.x : PREV_BUTTON.x) * s };
+      prevSprite?.scale.set(s);
+      prevSprite?.position.set(prev.x, prev.y);
 
       screenX = pcX + PC_SCREEN.x * s;
       screenY = pcY + PC_SCREEN.y * s;
@@ -469,18 +630,19 @@
       return { sx, sy };
     }
 
-    /** ▶ ボタンの上か。押しやすいよう、絵の周り 2 ドット分も含める */
-    function overNext(e: MouseEvent): boolean {
-      if (!nextEnabled) return false;
+    /** ボタンの上か。押しやすいよう、絵の周り 2 ドット分も含める */
+    function overButton(rect: typeof next, e: MouseEvent): boolean {
       const { x, y } = toLayout(e);
-      const margin = (next.width / NEXT_BUTTON.width) * 2;
+      const margin = (rect.width / NEXT_BUTTON.width) * 2;
       return (
-        x >= next.x - margin &&
-        x < next.x + next.width + margin &&
-        y >= next.y - margin &&
-        y < next.y + next.height + margin
+        x >= rect.x - margin &&
+        x < rect.x + rect.width + margin &&
+        y >= rect.y - margin &&
+        y < rect.y + rect.height + margin
       );
     }
+    const overNext = (e: MouseEvent) => nextEnabled && overButton(next, e);
+    const overPrev = (e: MouseEvent) => screenMode === "playing" && prevEnabled && overButton(prev, e);
 
     function overLoginAction(e: MouseEvent): boolean {
       if (screenMode !== "login" || loginProgress < 1) return false;
@@ -507,19 +669,23 @@
     } | null = null;
 
     let nextPressed = false;
+    let prevPressed = false;
     let loginActionPressed = false;
 
     function updateCursor(p: { sx: number; sy: number } | null, e: MouseEvent) {
       if (drag?.moved) container.style.cursor = "grabbing";
-      else if (overNext(e)) container.style.cursor = "pointer";
+      else if (overNext(e) || overPrev(e)) container.style.cursor = "pointer";
       else if (overLoginAction(e)) container.style.cursor = "pointer";
-      else if (hitAt(p) !== null) container.style.cursor = "pointer";
+      else if (confirmId !== null && modalButtonAt(p)) container.style.cursor = "pointer";
+      else if (confirmId !== null && overModal(p)) container.style.cursor = "default";
+      else if (selectable && hitAt(p) !== null) container.style.cursor = "pointer";
       else if (p) container.style.cursor = "grab";
       else container.style.cursor = "default";
     }
 
     const onDown = (e: PointerEvent) => {
       nextPressed = overNext(e);
+      prevPressed = overPrev(e);
       loginActionPressed = overLoginAction(e);
       if (!toScreen(e) && !loginActionPressed) return;
       container.setPointerCapture(e.pointerId);
@@ -540,6 +706,9 @@
           view = panBy(drag.view, dx / (pixelSize * sceneZoom), dy / (pixelSize * sceneZoom), map);
           draw();
         }
+      } else if (confirmId !== null) {
+        modalHover = modalButtonAt(p);
+        setHover(overModal(p) ? null : hitAt(p));
       } else {
         setHover(hitAt(p));
       }
@@ -556,12 +725,19 @@
       const id = hitAt(p);
       if (loginActionPressed && overLoginAction(e)) onlogin?.();
       loginActionPressed = false;
-      if (wasClick && id !== null) {
+      if (wasClick && confirmId !== null && overModal(p)) {
+        // モーダルの上のクリックは、ボタンだけを受け付ける
+        const button = modalButtonAt(p);
+        if (button) pressModal(button);
+      } else if (wasClick && id !== null && selectable) {
         selectedId = id;
         onselect?.(id, map.names.get(id) ?? "");
+        if (onanswer) confirmId = id;
       }
       if (nextPressed && overNext(e)) onnext?.();
       nextPressed = false;
+      if (prevPressed && overPrev(e)) onprev?.();
+      prevPressed = false;
       setHover(id);
       updateCursor(p, e);
     };
@@ -621,7 +797,14 @@
         screenSprite = new Sprite(new Texture({ source: screenSource }));
 
         titleLayer = createTextLayer({ ...PAPER_TITLE, align: "center" });
+        headerLayer = createTextLayer({ ...PAPER_HEADER, align: "center" });
         bodyLayer = createTextLayer(PAPER_BODY);
+        footerLayer = createTextLayer(PAPER_FOOTER);
+        modalNameLayer = createTextLayer({ ...MODAL_NAME, align: "center" });
+        modalLabels = {
+          confirm: renderPixelText(MODAL_BUTTONS.confirm.label, { width: 48, height: 12, align: "center" }, INK),
+          cancel: renderPixelText(MODAL_BUTTONS.cancel.label, { width: 48, height: 12, align: "center" }, INK),
+        };
         loginStatusLayer = createTextLayer(PAPER_LOGIN_STATUS);
         loginMarkPixels = new Uint8Array(LOGIN_MARK_SIZE * LOGIN_MARK_SIZE * 4);
         loginMarkSource = new BufferImageSource({
@@ -635,21 +818,28 @@
         // 画面に焼き込むので sprite にはしない
         nameLayer = createTextLayer({ ...LABEL_TEXT, align: "center" });
         titleSprite = new Sprite(new Texture({ source: titleLayer.source }));
+        headerSprite = new Sprite(new Texture({ source: headerLayer.source }));
         bodySprite = new Sprite(new Texture({ source: bodyLayer.source }));
+        footerSprite = new Sprite(new Texture({ source: footerLayer.source }));
         loginStatusSprite = new Sprite(new Texture({ source: loginStatusLayer.source }));
         loginMarkSprite = new Sprite(new Texture({ source: loginMarkSource }));
         nextSprite = new Sprite(triangleTexture());
         nextSprite.visible = nextEnabled;
+        prevSprite = new Sprite(triangleTexture(true));
+        prevSprite.visible = screenMode === "playing" && prevEnabled;
 
         // 画面の四隅の丸みは、上に重ねる Mac の黒いベゼルが隠す
         app.stage.addChild(scene);
         scene.addChild(
           paperSprite,
           titleSprite,
+          headerSprite,
           bodySprite,
+          footerSprite,
           loginStatusSprite,
           loginMarkSprite,
           nextSprite,
+          prevSprite,
           clipSprite,
           screenSprite,
           pcSprite,
@@ -658,7 +848,9 @@
 
         draw();
         writeText(titleLayer, paper.title);
+        writeText(headerLayer, paper.header ?? "");
         writeText(bodyLayer, paper.body);
+        writeText(footerLayer, paper.footer ?? "");
         writeText(loginStatusLayer, "ログイン済み");
         layout();
         app.renderer.on("resize", layout);
@@ -706,7 +898,17 @@
       container.removeEventListener("wheel", onWheel);
       if (ready) {
         // 画像ファイルのテクスチャは Assets のキャッシュに残すので破棄しない
-        for (const sprite of [screenSprite, titleSprite, bodySprite, loginStatusSprite, loginMarkSprite, nextSprite]) {
+        for (const sprite of [
+          screenSprite,
+          titleSprite,
+          headerSprite,
+          bodySprite,
+          footerSprite,
+          loginStatusSprite,
+          loginMarkSprite,
+          nextSprite,
+          prevSprite,
+        ]) {
           sprite?.texture.destroy(true);
         }
         if (onTick) app.ticker.remove(onTick);
@@ -715,11 +917,17 @@
       screenSource = null;
       relayout = null;
       titleLayer = null;
+      headerLayer = null;
       bodyLayer = null;
+      footerLayer = null;
+      modalNameLayer = null;
+      modalNameText = null;
+      modalLabels = null;
       loginStatusLayer = null;
       nameLayer = null;
       labelName = null;
       nextSprite = null;
+      prevSprite = null;
       loginStatusSprite = null;
       loginMarkSprite = null;
       loginMarkSource = null;
@@ -727,6 +935,8 @@
     };
   });
 </script>
+
+<svelte:window onkeydown={onKeyDown} />
 
 <div
   bind:this={container}

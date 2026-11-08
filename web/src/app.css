@@ -172,6 +172,24 @@ body {
   box-shadow: 1px 1px 0 #20201b;
 }
 
+/* 右上のラウンド数と残り時間 */
+.round-hud {
+  position: fixed;
+  z-index: 10;
+  top: 18px;
+  right: 24px;
+  pointer-events: none;
+  color: #fff;
+  font-size: 36px;
+  line-height: 1.2;
+  text-align: right;
+  text-shadow: 2px 2px 0 #111;
+}
+
+.round-hud p {
+  margin: 0;
+}
+
 .game-credits {
   position: fixed;
   z-index: 31;

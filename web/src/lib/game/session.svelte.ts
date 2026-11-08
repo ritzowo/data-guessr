@@ -34,13 +34,13 @@ export class GameSession {
   game = $state.raw<Game | null>(null);
   lastError = $state.raw<{ code: ErrorCode; id: number } | null>(null);
 
-  #userId: string;
+  readonly userId: string;
   #socket: WebSocket | null = null;
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
   #errorId = 0;
 
   constructor(userId: string) {
-    this.#userId = userId;
+    this.userId = userId;
   }
 
   // ページを読み直す前に遊んでいたルーム
@@ -129,7 +129,7 @@ export class GameSession {
     if (message.type === "error") this.lastError = { code: message.code, id: ++this.#errorId };
     // 終わったルームにはつなぎ直せないので、保存しておく必要がない
     if (message.type === "gameEnd") savedRoom.remove();
-    this.game = applyServerMessage(this.game, message, this.#userId);
+    this.game = applyServerMessage(this.game, message, this.userId, Date.now());
   }
 
   // 返事を待っている間は、次の操作を送らない

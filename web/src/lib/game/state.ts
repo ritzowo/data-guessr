@@ -11,6 +11,9 @@ export type Round = {
   materials: Material[];
 };
 
+// その時刻までの残り秒数。0より下にはならない
+export const secondsUntil = (at: number, now: number) => Math.max(0, Math.ceil((at - now) / 1000));
+
 // サーバーから届いたメッセージだけで作るゲームの状態
 export type Game =
   | { phase: "playing"; round: Round; answer: number | null; totalScore: number }
@@ -21,6 +24,8 @@ export type Game =
       correctPrefectureId: number;
       results: RevealResult[];
       totalScore: number;
+      // ブラウザの時計で数えた、次のラウンドへ自動で進む時刻
+      advanceAt: number;
     }
   | { phase: "finished"; results: GameEndResult[] };
 
@@ -35,7 +40,12 @@ export type Connection =
 export type Pending = ClientMessage["type"] | null;
 
 // 届いたメッセージから次の状態を作る。今の段階と合わないメッセージは無視する
-export const applyServerMessage = (game: Game | null, message: ServerMessage, userId: string): Game | null => {
+export const applyServerMessage = (
+  game: Game | null,
+  message: ServerMessage,
+  userId: string,
+  now: number,
+): Game | null => {
   switch (message.type) {
     case "sync": {
       // 公開中なら、続いて届くrevealで公開の状態になる
@@ -74,6 +84,7 @@ export const applyServerMessage = (game: Game | null, message: ServerMessage, us
         correctPrefectureId: message.correctPrefectureId,
         results: message.results,
         totalScore: me?.totalScore ?? game.totalScore,
+        advanceAt: now + message.advanceInMs,
       };
     }
     case "gameEnd":

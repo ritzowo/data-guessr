@@ -1,16 +1,17 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import DeskScene, { type Paper } from "./lib/DeskScene.svelte";
-  import { formatYen, ItemCycle, loadHouseholdData, type HouseholdData } from "./lib/householdData";
+  import { formatDiff, formatPage, formatValue } from "./lib/game/format";
+  import { GameSession } from "./lib/game/session.svelte";
+  import { secondsUntil } from "./lib/game/state";
+  import { getPrefectures } from "./lib/prefectures";
 
-  // 表示だけの試作。ゲームのシステムができたら、書類の内容はサーバーから受け取る。
+  const prefectureNames = new Map(getPrefectures().map((f) => [f.properties.id, f.properties.nam_ja]));
 
   let selectedId = $state<number | null>(null);
-  let selectedName = $state<string | null>(null);
-  let data = $state<HouseholdData | null>(null);
-  let cycle = $state<ItemCycle | null>(null);
-  let itemIndex = $state<number | null>(null);
-  let hoverName = $state<string | null>(null);
+  // 次のラウンドまでの秒数を進めるための今の時刻。1秒ごとに更新する
+  let now = $state(Date.now());
+  let session = $state<GameSession | null>(null);
   let screenMode = $state<"title" | "settings" | "login" | "login-exit" | "playing">("title");
   let menuIndex = $state(0);
   let authUser = $state<{ id: string; name: string } | null>(null);
@@ -19,10 +20,7 @@
   let loginPopupPoll: number | undefined;
 
   onMount(() => {
-    loadHouseholdData()
-      .then((d) => (data = d))
-      .catch((err) => console.error("家計データの読み込みに失敗しました", err));
-    void fetchCurrentUser();
+    void fetchCurrentUser().then(resumeSavedRoom);
 
     const onAuthMessage = (event: MessageEvent) => {
       if (
@@ -38,7 +36,9 @@
       void fetchCurrentUser();
     };
     window.addEventListener("message", onAuthMessage);
+    const clock = window.setInterval(() => (now = Date.now()), 1000);
     return () => {
+      window.clearInterval(clock);
       window.removeEventListener("message", onAuthMessage);
       if (loginPopupPoll !== undefined) window.clearInterval(loginPopupPoll);
     };
@@ -83,24 +83,114 @@
       });
       if (!response.ok) throw new Error(`Logout failed (${response.status})`);
       authUser = null;
+      session?.leave();
+      session = null;
     } catch (err) {
       console.error("ログアウトに失敗しました", err);
       authError = "ログアウトに失敗しました";
     }
   }
 
-  function select(name: string) {
-    selectedName = name;
-    if (!data) return;
-    cycle = new ItemCycle(data.items.length);
-    itemIndex = cycle.current;
+  // ログインしているユーザーのセッション。ユーザーが替わったら作り直す
+  function sessionFor(userId: string) {
+    if (!session || session.userId !== userId) {
+      session?.leave();
+      session = new GameSession(userId);
+    }
+    return session;
   }
 
-  function next() {
-    if (cycle) itemIndex = cycle.next();
+  // 読み直す前に遊んでいたルームがあれば、続きから始める
+  function resumeSavedRoom() {
+    const roomId = GameSession.savedRoomId();
+    if (!authUser || !roomId) return;
+    sessionFor(authUser.id).join(roomId);
+    screenMode = "playing";
   }
+
+  async function startGame() {
+    if (!authUser) {
+      screenMode = "login";
+      return;
+    }
+    selectedId = null;
+    screenMode = "playing";
+    try {
+      await sessionFor(authUser.id).createRoom();
+    } catch (err) {
+      console.error("ルームを作成できませんでした", err);
+      screenMode = "title";
+    }
+  }
+
+  function backToTitle() {
+    session?.leave();
+    selectedId = null;
+    screenMode = "title";
+  }
+
+  const game = $derived(session?.game ?? null);
+  const materials = $derived(game?.phase === "playing" ? game.round.materials : []);
+  // 自分の回答を送った後、全員がそろって公開されるまで
+  const waitingReveal = $derived(game?.phase === "playing" && (game.answer !== null || session?.pending === "answer"));
+  const canAnswer = $derived(game?.phase === "playing" && !waitingReveal && session?.pending === null);
+
+  // 書類に出している資料。新しい資料が届いたら、最新を出す
+  let viewIndex = $state(0);
+  $effect(() => {
+    viewIndex = Math.max(0, materials.length - 1);
+  });
+  const viewedMaterial = $derived(materials[viewIndex]);
+
+  // 右上に出すラウンド数と、ラウンド終了の後に次へ自動で進むまでの秒数
+  const hud = $derived.by(() => {
+    if (screenMode !== "playing" || (game?.phase !== "playing" && game?.phase !== "revealed")) return null;
+    const { roundNumber, totalRounds } = game.round;
+    const next = roundNumber === totalRounds ? "結果" : "次のラウンド";
+    const time = game.phase === "revealed" ? `${next}まで ${secondsUntil(game.advanceAt, now)}秒` : null;
+    return { round: `${roundNumber}/${totalRounds}`, time };
+  });
+
+  // 新しいラウンドが始まったら選択を消す。正解は bot が知らせるので、画面には出さない
+  let shownRound = 0;
+  $effect(() => {
+    if (game?.phase === "playing" && game.round.roundNumber !== shownRound) {
+      shownRound = game.round.roundNumber;
+      selectedId = game.answer;
+    }
+  });
+
+  // ▶ の役割は、今の状態で変わる
+  const nextAction = $derived.by((): (() => void) | null => {
+    if (!session) return null;
+    if (session.connection.status === "closed") {
+      const { roomId } = session;
+      return roomId ? () => session?.join(roomId) : backToTitle;
+    }
+    if (game?.phase === "playing" && !waitingReveal) {
+      // 前の資料を見返している途中なら次の資料へ、最新ならまだ開いていない資料を開く
+      if (viewIndex < materials.length - 1) return () => viewIndex++;
+      if (canAnswer && materials.length < game.round.materialCount) return session.openMaterial;
+      return null;
+    }
+    if (game?.phase === "revealed") return session.nextRound;
+    return null;
+  });
+
+  // ◀ はプレイ中は前の資料へ、最終結果ではタイトルへ戻る
+  const prevAction = $derived.by((): (() => void) | null => {
+    if (game?.phase === "finished") return backToTitle;
+    if (game?.phase === "playing" && !waitingReveal && viewIndex > 0) return () => viewIndex--;
+    return null;
+  });
 
   function onKeyDown(event: KeyboardEvent) {
+    // 最終結果からは Enter でタイトルに戻る
+    if (screenMode === "playing" && game?.phase === "finished" && event.key === "Enter") {
+      event.preventDefault();
+      backToTitle();
+      return;
+    }
     if (screenMode === "playing") return;
     if (event.repeat) return;
     if (event.key === "Escape" && screenMode === "settings") {
@@ -120,7 +210,7 @@
     if (event.key === "Enter") {
       event.preventDefault();
       if (screenMode === "settings") screenMode = "title";
-      else if (menuIndex === 0) screenMode = "playing";
+      else if (menuIndex === 0) void startGame();
       else if (menuIndex === 1) screenMode = "login";
       else screenMode = "settings";
     }
@@ -134,24 +224,46 @@
         loginChecked: authUser !== null,
       };
     }
-    const pref = data && selectedId !== null ? data.byPref.get(selectedId) : undefined;
-    if (!data || !pref || itemIndex === null) {
-      return {
-        title: data ? "DATA GUESSR" : "LOADING...",
-        body: data ? "日本地図から\n都道府県を選択" : "統計データを\n読み込んでいます",
-      };
+    if (session?.connection.status === "closed") {
+      return { title: "接続エラー", body: "▶ で\nつなぎ直す" };
     }
-    const item = data.items[itemIndex];
-    return {
-      title: selectedName ?? "",
-      body: [
-        pref.city,
-        item.name,
-        "1世帯／年間",
-        formatYen(pref.values[itemIndex]),
-        `全国 ${formatYen(data.national[itemIndex])}`,
-      ].join("\n"),
-    };
+    if (!game) return { title: "接続中", body: "しばらく\nお待ちください" };
+
+    switch (game.phase) {
+      case "playing": {
+        if (waitingReveal) return { title: "回答済み", body: "結果を\n待っています" };
+        if (!viewedMaterial) return { title: "資料", body: "読み込み中" };
+        return {
+          title: "",
+          header: `資料${formatPage(viewIndex + 1)}`,
+          body: `${viewedMaterial.name}\n${formatValue(viewedMaterial)}`,
+          footer: [
+            viewedMaterial.ratio === null ? null : formatDiff(viewedMaterial.ratio),
+            viewedMaterial.referenceYear,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        };
+      }
+      case "revealed": {
+        const me = game.results.find((result) => result.userId === authUser?.id);
+        return {
+          title: "ラウンド終了",
+          body: `正解 ${prefectureNames.get(game.correctPrefectureId) ?? ""}\nスコア +${me?.roundScore ?? 0}`,
+          footer: `合計 ${game.totalScore}`,
+        };
+      }
+      case "finished": {
+        const me = game.results.find((result) => result.userId === authUser?.id);
+        // 下の欄は幅が狭いので、ラウンドごとの得点は本文に1行ずつ出す
+        return {
+          title: "",
+          header: "結果",
+          body: (me?.roundScores ?? []).map((score, i) => `${i + 1} +${score}`).join("\n"),
+          footer: `合計 ${me?.totalScore ?? 0}`,
+        };
+      }
+    }
   });
 </script>
 
@@ -167,11 +279,21 @@
     {menuIndex}
     onlogin={authUser ? logout : beginLogin}
     onloginexit={() => (screenMode = "title")}
-    nextEnabled={itemIndex !== null}
-    onhover={(_, name) => (hoverName = name)}
-    onselect={(_, name) => select(name)}
-    onnext={next}
+    nextEnabled={nextAction !== null}
+    onnext={() => nextAction?.()}
+    prevEnabled={prevAction !== null}
+    onprev={() => prevAction?.()}
+    prevOnRight={game?.phase === "finished"}
+    selectable={canAnswer}
+    onanswer={session?.answer}
   />
+
+  {#if hud}
+    <div class="round-hud" aria-live="polite">
+      <p>{hud.round}</p>
+      {#if hud.time}<p>{hud.time}</p>{/if}
+    </div>
+  {/if}
 
   {#if authError}
     <p class="sr-only" role="alert">{authError}</p>
