@@ -39,7 +39,7 @@ describe("renderScreen", () => {
     expect(colorAt(buf.pixels, grid)).toEqual([...COLORS.grid]);
   });
 
-  it("選択した県は選択色で塗られ、blink の位相では画面色に反転する", () => {
+  it("選択した県は未選択色と暗い選択色を交互に表示する", () => {
     const buf = createScreenBuffer();
     const tokyo = 13;
     // 東京の上で拡大しておく
@@ -54,20 +54,11 @@ describe("renderScreen", () => {
       (v, k) => v === tokyo && buf.prefIds[k - 1] === tokyo && buf.prefIds[k - W] === tokyo,
     );
     expect(filled).toBeGreaterThan(0);
-    expect(colorAt(buf.pixels, filled)).toEqual([...COLORS.selected]);
+    expect(colorAt(buf.pixels, filled)).toEqual([...COLORS.pref]);
 
-    // blink の位相では画面色に反転して明滅する
+    // blink の位相は未選択時より暗い選択色で表示する
     renderScreen(buf, map, view, null, tokyo, true);
-    const sx = filled % W;
-    const sy = Math.floor(filled / W);
-    const mapX = view.cx + (sx + 0.5 - W / 2) / view.scale;
-    const mapY = view.cy + (sy + 0.5 - SCREEN_HEIGHT / 2) / view.scale;
-    const lineWidth = 0.55 / view.scale;
-    const onGrid =
-      Math.abs(mapX - Math.round(mapX / SCREEN_GRID_SIZE) * SCREEN_GRID_SIZE) <= lineWidth ||
-      Math.abs(mapY - Math.round(mapY / SCREEN_GRID_SIZE) * SCREEN_GRID_SIZE) <= lineWidth;
-    const background = onGrid ? COLORS.grid : COLORS.screen;
-    expect(colorAt(buf.pixels, filled)).toEqual([...background]);
+    expect(colorAt(buf.pixels, filled)).toEqual([...COLORS.selected]);
   });
 
   it("県境は画面の画素で描かれ、拡大しても太くならない", () => {

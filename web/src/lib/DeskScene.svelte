@@ -64,6 +64,8 @@
   const SCENE_MAX_ZOOM = 1.25;
   /** 拡大したシーンの端に残す余白（CSS ピクセル） */
   const SCENE_EDGE = 16;
+  /** PC の上側に追加する余白（CSS ピクセル） */
+  const SCENE_TOP_EXTRA = 20;
   const PAPER = { width: 88, height: 126 };
   const CLIP = { width: 22, height: 23, rise: 16 };
   const PAPER_TITLE = { x: 6, y: 31, width: 76, height: 12 };
@@ -438,9 +440,9 @@
       );
       scenePivotX = (contentLeft + contentRight) / 2;
       scenePivotY = (contentTop + contentBottom) / 2;
-      // 右端を揃え、縦は画面中央に置く
+      // 右端を揃え、縦は少し下げて PC の上に余白を作る
       sceneX = width - SCENE_EDGE - (contentWidth * sceneZoom) / 2;
-      sceneY = height / 2;
+      sceneY = height / 2 + SCENE_TOP_EXTRA;
       scene.pivot.set(scenePivotX, scenePivotY);
       scene.position.set(sceneX, sceneY);
       scene.scale.set(sceneZoom);

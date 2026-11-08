@@ -86,8 +86,8 @@ export function blitPixels(
 /**
  * 画面の各画素の中心が当たる地図のマスを引いて画面を描く。
  * 県境と沖縄の枠は画面の画素で描くので、どの倍率でも太さは 1 画素になる。
- * @param blink true の位相では選択中の県を選択色ではなく画面色で塗る。
- *   呼び出し側がこのトグルを繰り返すと、選択中の県が明滅して見える。
+ * @param blink true の位相では選択中の県を暗い選択色で塗る。
+ *   未選択時の県色との間で切り替えると、県が消えずにはっきり明滅して見える。
  */
 export function renderScreen(
   buf: ScreenBuffer,
@@ -145,8 +145,8 @@ export function renderScreen(
         if ((left !== SEA && left !== id) || (top !== SEA && top !== id)) {
           color = COLORS.border;
         } else if (id === selectedId) {
-          // blink の位相では背景に溶け込ませ、選択中の県を明滅させる
-          color = blink ? screenBackgroundAt(mapPoint.x, mapPoint.y, view.scale) : COLORS.selected;
+          // 未選択時の県色と暗い選択色を交互に表示する
+          color = blink ? COLORS.selected : COLORS.pref;
         } else if (id === hoverId) {
           color = COLORS.hover;
         } else {
